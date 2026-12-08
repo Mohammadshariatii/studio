@@ -115,7 +115,7 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         .map((r) => {
           const tariffs: Record<string, ShippingTariff> = {};
           for (const t of tariffRows.filter((t) => t.route_id === r.id)) {
-            tariffs[String(t.category_id)] = toTariff(String(t.kind), Number(t.toman));
+            tariffs[String(t.category_id)] = toTariff(String(t.kind), t.toman == null ? NaN : Number(t.toman));
           }
           return {
             id: String(r.id),
@@ -176,7 +176,9 @@ function rowToRouteRate(r: Record<string, unknown>): RouteRate {
 function toTariff(kind: string, toman: number): ShippingTariff {
   if (kind === "per-kg") return { kind, tomanPerKg: toman };
   if (kind === "per-item") return { kind, tomanPerItem: toman };
-  return { kind: "quote" };
+  return Number.isFinite(toman) && toman > 0
+    ? { kind: "quote", estimateTomanPerKg: toman }
+    : { kind: "quote" };
 }
 
 function migrate(db: DatabaseSync) {
@@ -186,6 +188,34 @@ function migrate(db: DatabaseSync) {
   migrateToV4(db);
   migrateToV5(db);
   migrateToV6(db);
+  migrateToV7(db);
+}
+
+/**
+ * نسخه‌ی ۷ (۱۷ آذر ۱۴۰۵): کرایه‌ی تخمینی برای دسته‌های استعلامی واسطه (کیلویی ۶۵۰ هزار)
+ * و وزن حدودی این دسته‌ها؛ فقط جایی که هنوز خالی است.
+ */
+function migrateToV7(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 7) return;
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      "UPDATE tariffs SET toman = 650000 WHERE route_id = 'intermediary-tr' AND kind = 'quote' AND toman IS NULL",
+    ).run();
+    const setWeight = db.prepare(
+      "UPDATE categories SET default_weight_grams = ? WHERE id = ? AND default_weight_grams IS NULL",
+    );
+    for (const c of seedCategories) {
+      if (["perfume", "cologne", "watch", "cosmetics", "accessory"].includes(c.id)) {
+        setWeight.run(c.defaultWeightGrams!, c.id);
+      }
+    }
+    db.exec("PRAGMA user_version = 7");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /**
@@ -345,7 +375,8 @@ function migrateToV1(db: DatabaseSync) {
     for (const r of seedRoutes) {
       route.run(r.id, r.name, r.currency, r.active ? 1 : 0, r.roundDownTo);
       for (const [categoryId, t] of Object.entries(r.tariffs)) {
-        const toman = t.kind === "per-kg" ? t.tomanPerKg : t.kind === "per-item" ? t.tomanPerItem : null;
+        const toman =
+          t.kind === "per-kg" ? t.tomanPerKg : t.kind === "per-item" ? t.tomanPerItem : (t.estimateTomanPerKg ?? null);
         tariff.run(r.id, categoryId, t.kind, toman);
       }
     }

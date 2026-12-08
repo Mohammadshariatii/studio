@@ -32,6 +32,7 @@ const emptyValues: FormValues = {
   sourcePrice: "",
   categoryId: "shoes",
   weightKg: "",
+  volumeMl: "",
   marginPercent: "",
   marginFixedToman: "",
   discounted: false,
@@ -102,6 +103,13 @@ createServer(async (req, res) => {
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));
       Object.assign(state, priceForm(state.values));
+    } else if (req.method === "GET" && url.searchParams.has("link")) {
+      // افزونه‌ی Chrome استودیو را با مقدارهای خوانده‌شده از صفحه‌ی Trendyol باز می‌کند.
+      state.values = { ...readPriceForm(url.search.slice(1)) };
+      if (!state.values.categoryId) state.values.categoryId = emptyValues.categoryId;
+      const note = url.searchParams.get("note");
+      if (note) state.note = note;
+      if (state.values.sourcePrice) Object.assign(state, priceForm(state.values));
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
       return;
@@ -123,6 +131,7 @@ function readPriceForm(body: string): FormValues {
     sourcePrice: form.get("sourcePrice") ?? "",
     categoryId: form.get("categoryId") ?? "",
     weightKg: form.get("weightKg") ?? "",
+    volumeMl: form.get("volumeMl") ?? "",
     marginPercent: form.get("marginPercent") ?? "",
     marginFixedToman: form.get("marginFixedToman") ?? "",
     discounted: form.get("discounted") === "on",

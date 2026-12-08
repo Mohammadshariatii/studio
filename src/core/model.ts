@@ -4,7 +4,11 @@
 export type ShippingTariff =
   | { kind: "per-kg"; tomanPerKg: number }
   | { kind: "per-item"; tomanPerItem: number }
-  | { kind: "quote" };
+  /**
+   * استعلامی: کرایه‌ی قطعی را واسطه جدا می‌گوید. اگر estimateTomanPerKg هست،
+   * تا آن موقع کرایه‌ی تخمینی کیلویی با همین مبلغ حساب می‌شود.
+   */
+  | { kind: "quote"; estimateTomanPerKg?: number };
 
 export interface Category {
   id: string;

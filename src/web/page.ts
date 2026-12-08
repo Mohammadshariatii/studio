@@ -42,6 +42,8 @@ export interface PageState {
   rates: RateStatusView[];
   rateError?: string;
   values: FormValues;
+  /** پیام افزونه، مثلاً اینکه از صفحه چه خوانده شد یا چه خوانده نشد. */
+  note?: string;
   routes?: RoutePricing[];
   error?: string;
 }
@@ -109,6 +111,7 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tiers label { margin: 8px 0 4px; }
 .note { color: var(--muted); font-size: .8rem; }
+.note-card { font-size: .9rem; }
 .ok { color: var(--accent); font-weight: 700; }
 .total { font-weight: 700; font-size: 1.15rem; }
 .total span:last-child { color: var(--accent); }
@@ -127,6 +130,7 @@ summary { cursor: pointer; }
 <main>
 <h1>قیمت‌گذاری کالا</h1>
 ${renderRateBanner(state)}
+${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 <div class="workspace">
 <form id="price-form" method="post" action="/">
   <label for="sourcePrice">قیمت مبدأ (لیر)</label>
@@ -138,6 +142,9 @@ ${renderRateBanner(state)}
 
   <label for="weightKg">وزن (کیلو، اختیاری)</label>
   <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
+
+  <label for="volumeMl">حجم (میل، برای عطر و ادکلن)</label>
+  <input id="volumeMl" name="volumeMl" inputmode="decimal" value="${escapeHtml(v.volumeMl)}" placeholder="مثلاً ۱۰۰؛ اگر وزن خالی است، وزن از روی حجم حدس زده می‌شود">
 
   <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
 
@@ -181,7 +188,7 @@ const quickModeScript = `
   const KEY = "studio:lastCategory";
   try {
     const saved = localStorage.getItem(KEY);
-    if (!price.value && saved && [...category.options].some((o) => o.value === saved)) {
+    if (!price.value && !new URLSearchParams(location.search).has("categoryId") && saved && [...category.options].some((o) => o.value === saved)) {
       category.value = saved;
     }
   } catch {}
@@ -328,7 +335,10 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   if (r.awaitingShippingQuote) {
     rows.push(["کرایه", `<span class="wait">منتظر استعلام کرایه</span>`]);
   } else {
-    rows.push(["کرایه", `${tomanFormat.format(r.shippingFee!)} تومان`]);
+    rows.push([
+      r.shippingEstimated ? "کرایه (تخمینی)" : "کرایه",
+      `${tomanFormat.format(r.shippingFee!)} تومان`,
+    ]);
   }
   const money = (n: number) => `${tomanFormat.format(n)} تومان`;
   if (r.routePrice !== null) rows.push(["قیمت روش", money(r.routePrice)]);
@@ -343,7 +353,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
 
   const hero = !sale
     ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
-    : `<div class="hero"><span>قیمت فروش</span><strong>${money(sale.salePrice)}</strong></div>
+    : `<div class="hero"><span>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</span><strong>${money(sale.salePrice)}</strong></div>
   <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${decimalFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b>${sale.margin.floorApplied ? " · <b>کف سود</b>" : ""}</p>`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>

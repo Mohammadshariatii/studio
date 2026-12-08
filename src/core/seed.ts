@@ -14,15 +14,17 @@ export const seedCategories: Category[] = [
   // یک جفت نیم‌بوت روزمره بدون جعبه حدود ۰.۸ تا ۱ کیلو است (پژوهش ۱۷ آذر ۱۴۰۵).
   { id: "boots", name: "بوت و نیم‌بوت", defaultWeightGrams: 1000 },
   { id: "bag", name: "کیف", defaultWeightGrams: 500 },
-  { id: "perfume", name: "عطر" },
-  { id: "cologne", name: "ادکلن" },
-  { id: "watch", name: "ساعت" },
-  { id: "cosmetics", name: "آرایشی" },
-  { id: "accessory", name: "اکسسوری" },
+  // وزن‌های حدودی با جعبه، فقط برای کرایه‌ی تخمینی دسته‌های استعلامی (۱۷ آذر ۱۴۰۵).
+  { id: "perfume", name: "عطر", defaultWeightGrams: 400 },
+  { id: "cologne", name: "ادکلن", defaultWeightGrams: 400 },
+  { id: "watch", name: "ساعت", defaultWeightGrams: 400 },
+  { id: "cosmetics", name: "آرایشی", defaultWeightGrams: 150 },
+  { id: "accessory", name: "اکسسوری", defaultWeightGrams: 100 },
 ];
 
 const perKg = { kind: "per-kg", tomanPerKg: 650_000 } as const;
-const quote = { kind: "quote" } as const;
+// کرایه‌ی قطعی استعلامی است؛ تا آن موقع تخمین با همان کیلویی ۶۵۰ هزار.
+const quote = { kind: "quote", estimateTomanPerKg: 650_000 } as const;
 
 export const seedRoutes: PurchaseRoute[] = [
   {

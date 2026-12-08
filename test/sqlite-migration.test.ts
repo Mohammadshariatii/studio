@@ -110,4 +110,22 @@ describe("migration پایگاه داده", () => {
     const tiers = createSqliteStore(path).getSettings().marginTiers;
     expect(tiers.at(-1)).toEqual({ upToToman: null, percentBp: 1700 });
   });
+
+  it("نسخه‌ی ۷: دسته‌های استعلامی پایگاه داده‌ی قدیمی کرایه‌ی تخمینی و وزن حدودی می‌گیرند", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      UPDATE tariffs SET toman = NULL WHERE kind = 'quote';
+      UPDATE categories SET default_weight_grams = NULL WHERE id IN ('perfume', 'cosmetics');
+      UPDATE categories SET default_weight_grams = 300 WHERE id = 'watch';
+      PRAGMA user_version = 6;
+    `);
+    raw.close();
+    const store = createSqliteStore(path);
+    const byId = (id: string) => store.listCategories().find((c) => c.id === id)!;
+    expect(byId("perfume").defaultWeightGrams).toBe(400);
+    expect(byId("watch").defaultWeightGrams).toBe(300); // کاربر عوضش کرده بود
+    expect(store.listRoutes()[0]!.tariffs["perfume"]).toEqual({ kind: "quote", estimateTomanPerKg: 650_000 });
+  });
 });

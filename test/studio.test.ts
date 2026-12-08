@@ -73,10 +73,34 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.routePrice).toBe(6_815_000); // 6,490,000 + 325,000
     });
 
-    it("برای دسته‌ی استعلامی قیمت روش نمی‌دهد و منتظر استعلام کرایه است", () => {
-      const r = intermediary(studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume" }));
-      expect(r.awaitingShippingQuote).toBe(true);
-      expect(r.routePrice).toBeNull();
+    it("دسته‌ی استعلامی کرایه‌ی تخمینی می‌گیرد: کیلویی ۶۵۰ هزار با وزن پیش‌فرض، و هشدار نارنجی", () => {
+      const r = intermediary(studio().priceProduct({ sourcePrice: "1500", categoryId: "cosmetics" }));
+      expect(r.shippingEstimated).toBe(true);
+      expect(r.awaitingShippingQuote).toBe(false);
+      expect(r.shippingFee).toBe(97_500); // ۰٫۱۵ کیلو
+      expect(r.routePrice).toBe(9_832_000); // 9,735,000 + 97,500
+      expect(r.sale).not.toBeNull();
+      expect(r.warnings).toContainEqual(
+        expect.objectContaining({ kind: "estimated-shipping", severity: "orange" }),
+      );
+    });
+
+    it("وزن عطر از روی حجم حدس زده می‌شود: ۱۰۰ میل ≈ ۰٫۴ کیلو با شیشه و جعبه", () => {
+      const r = intermediary(
+        studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume", volumeMl: "۱۰۰" }),
+      );
+      expect(r.shippingFee).toBe(260_000);
+      const small = intermediary(
+        studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume", volumeMl: "50" }),
+      );
+      expect(small.shippingFee).toBe(178_750); // ۰٫۲۷۵ کیلو
+    });
+
+    it("وزن نوشته‌شده بر حدس از روی حجم مقدم است", () => {
+      const r = intermediary(
+        studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume", volumeMl: "100", weightKg: "0.6" }),
+      );
+      expect(r.shippingFee).toBe(390_000);
     });
 
     it("«امروز» به وقت تهران است: ساعت ۰۰:۳۰ بامداد ۱۴ آذر، نرخ همان روز را پیدا می‌کند", () => {
@@ -347,9 +371,5 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(own.sale?.salePrice).toBe(2_490_000); // 2,077,000 + 207,700
     });
 
-    it("دسته‌ی استعلامی تا کرایه معلوم نیست قیمت فروش ندارد", () => {
-      const r = intermediary(studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume" }));
-      expect(r.sale).toBeNull();
-    });
   });
 });

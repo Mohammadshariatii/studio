@@ -21,6 +21,8 @@ export interface PriceInput {
   categoryId: string;
   /** وزن به کیلو، همان‌طور که کاربر تایپ کرده؛ اگر خالی است، وزن پیش‌فرض دسته. */
   weightKg?: string;
+  /** حجم به میلی‌لیتر (مثل عطر)؛ اگر وزن خالی است، وزن از روی آن حدس زده می‌شود. */
+  volumeMl?: string;
   /** درصد سود روی قیمت تمام‌شده برای همین کالا؛ خالی = سود دسته یا پله‌ها. */
   marginPercent?: string;
   /** سود ثابت (تومان) برای همین کالا؛ خالی = سود دسته یا پله‌ها. */
@@ -58,8 +60,10 @@ export interface RoutePricing {
    * با حساب دقیق و بدون رُند کردن اجزا. تا کرایه معلوم نیست null.
    */
   routePrice: number | null;
-  /** دسته‌ی استعلامی که کرایه‌اش هنوز وارد نشده. */
+  /** دسته‌ی استعلامی که کرایه‌اش هنوز وارد نشده و تخمینی هم ندارد. */
   awaitingShippingQuote: boolean;
+  /** کرایه تخمینی است (دسته‌ی استعلامی)؛ قیمت‌ها تا استعلام واسطه قطعی نیستند. */
+  shippingEstimated: boolean;
   /** قیمت تمام‌شده و قیمت فروش؛ تا قیمت روش معلوم نیست (کرایه‌ی استعلامی) null. */
   sale: SalePricing | null;
   warnings: PricingWarning[];
@@ -108,12 +112,9 @@ export interface TierInput {
 }
 
 /** هشدار ساخت‌یافته‌ی قیمت‌گذاری، با شدت و متن فارسی آماده‌ی نمایش. */
-export type PricingWarning = {
-  kind: "stale-route-rate";
-  severity: "red" | "orange";
-  ageDays: number;
-  message: string;
-};
+export type PricingWarning =
+  | { kind: "stale-route-rate"; severity: "red" | "orange"; ageDays: number; message: string }
+  | { kind: "estimated-shipping"; severity: "orange"; message: string };
 
 /** آخرین نرخ یک روش فعال و سنش. */
 export interface RouteRateStatus {
@@ -125,6 +126,15 @@ export interface RouteRateStatus {
 }
 
 const faNumber = new Intl.NumberFormat("fa-IR");
+const faDecimal = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
+
+/**
+ * وزن حدودی کالای مایع (مثل عطر) از روی حجم، با شیشه و جعبه: ۱۵۰ گرم + ۲٫۵ گرم برای هر میل.
+ * ۵۰ میل ≈ ۲۷۵ گرم، ۱۰۰ میل ≈ ۴۰۰ گرم. ورودی به دهم میل است.
+ */
+function weightFromVolume(deciMl: number): number {
+  return 150 + Math.round(deciMl / 4);
+}
 
 // حساب داخلی به «هزارم تومان» و عدد صحیح است، تا خطای اعشار پیش نیاید.
 const MILLI = 1000;
@@ -212,9 +222,11 @@ export function createStudio({ store, clock }: StudioDeps) {
         : category.margin
           ? { source: "category", margin: category.margin }
           : { source: "tier" };
-      const weightGrams = input.weightKg?.trim()
+      const weightGrams = !blank(input.weightKg)
         ? toMinorUnits(input.weightKg, 3)
-        : category.defaultWeightGrams;
+        : !blank(input.volumeMl)
+          ? weightFromVolume(toMinorUnits(input.volumeMl, 1))
+          : category.defaultWeightGrams;
 
       const routes: RoutePricing[] = store
         .listRoutes()
@@ -228,28 +240,41 @@ export function createStudio({ store, clock }: StudioDeps) {
 
           // کوروش × تومان‌برای‌هر‌لیر = صدم تومان؛ × ۱۰ = هزارم تومان.
           const goodsMilli = kurus * rate.toman * 10;
+          const warnings: PricingWarning[] = [];
+          const stale = staleRateWarning(rate.date, today);
+          if (stale) warnings.push(stale);
           const base = {
             routeId: route.id,
             routeName: route.name,
             routeRate: { toman: rate.toman, date: rate.date },
             goodsToman: toWholeToman(goodsMilli),
-            warnings: [staleRateWarning(rate.date, today)].filter((w) => w !== undefined),
+            warnings,
           };
-          if (tariff.kind === "quote") {
+          if (tariff.kind === "quote" && tariff.estimateTomanPerKg === undefined) {
             return {
               ...base,
               shippingFee: null,
               routePrice: null,
               awaitingShippingQuote: true,
+              shippingEstimated: false,
               sale: null,
             };
           }
+          const shippingEstimated = tariff.kind === "quote";
           let shippingMilli: number;
           if (tariff.kind === "per-item") {
             shippingMilli = tariff.tomanPerItem * MILLI;
           } else {
             if (weightGrams === undefined) throw new UserError(`وزن «${category.name}» معلوم نیست`);
-            shippingMilli = tariff.tomanPerKg * weightGrams; // تومان‌برای‌هر‌کیلو × گرم = هزارم تومان
+            const perKg = tariff.kind === "quote" ? tariff.estimateTomanPerKg! : tariff.tomanPerKg;
+            shippingMilli = perKg * weightGrams; // تومان‌برای‌هر‌کیلو × گرم = هزارم تومان
+            if (shippingEstimated) {
+              warnings.push({
+                kind: "estimated-shipping",
+                severity: "orange",
+                message: `کرایه‌ی «${category.name}» استعلامی است؛ این قیمت تخمینی است (کیلویی ${faNumber.format(perKg)} تومان، وزن حدود ${faDecimal.format(weightGrams / 1000)} کیلو). از واسطه استعلام بگیر.`,
+              });
+            }
           }
           const step = route.roundDownTo * MILLI;
           const routePrice = toWholeToman(Math.floor((goodsMilli + shippingMilli) / step) * step);
@@ -258,6 +283,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             shippingFee: toWholeToman(shippingMilli),
             routePrice,
             awaitingShippingQuote: false,
+            shippingEstimated,
             sale: priceSale(routePrice, choice, input.discounted ?? false, settings),
           };
         });
