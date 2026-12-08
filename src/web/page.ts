@@ -2,8 +2,8 @@ import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import type { AppliedMargin, PriceInput, RoutePricing, RouteRateStatus } from "../core/studio.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
-const percentFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
-const bpToPercent = (bp: number) => percentFormat.format(bp / 100);
+const decimalFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
+const bpToPercent = (bp: number) => decimalFormat.format(bp / 100);
 /** مقدار خام فیلد فرم (ارقام انگلیسی)، تا دوباره خوانده شود. */
 const bpToInput = (bp: number) => String(bp / 100);
 const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
@@ -51,7 +51,7 @@ export function renderPage(state: PageState): string {
   const options = state.categories
     .map((c) => {
       const weight = c.defaultWeightGrams
-        ? ` (پیش‌فرض ${percentFormat.format(c.defaultWeightGrams / 1000)} کیلو)`
+        ? ` (پیش‌فرض ${decimalFormat.format(c.defaultWeightGrams / 1000)} کیلو)`
         : "";
       const selected = c.id === v.categoryId ? " selected" : "";
       return `<option value="${escapeHtml(c.id)}"${selected}>${escapeHtml(c.name + weight)}</option>`;
@@ -254,7 +254,7 @@ function renderSettings(state: PageState): string {
   const tierRows = s.marginTiers
     .map((t, i) => {
       const last = t.upToToman === null;
-      const from = i === 0 ? "" : `بالای ${millions(s.marginTiers[i - 1]!.upToToman!)}`;
+      const from = i === 0 ? "" : tierRange(s.marginTiers[i - 1]!.upToToman!, null);
       const upTo = last
         ? `<input type="hidden" name="tierUpTo" value=""><input disabled value="بی‌سقف" aria-label="سقف پله‌ی آخر">`
         : `<input name="tierUpTo" inputmode="numeric" value="${t.upToToman}" aria-label="سقف پله‌ی ${i + 1}">`;
@@ -295,7 +295,13 @@ function renderSettings(state: PageState): string {
 </section>`;
 }
 
-const millions = (toman: number) => `${percentFormat.format(toman / 1_000_000)} میلیون`;
+const millions = (toman: number) => `${decimalFormat.format(toman / 1_000_000)} میلیون`;
+
+/** نام بازه‌ی یک پله، مثل «تا ۳ میلیون» یا «بالای ۸ میلیون». */
+function tierRange(fromToman: number, upToToman: number | null): string {
+  if (upToToman !== null) return `تا ${millions(upToToman)}`;
+  return fromToman ? `بالای ${millions(fromToman)}` : "همه‌ی قیمت‌ها";
+}
 
 /** سودی که به کار رفت و از کجا آمد، مثل «۱۷٪ (پله‌ی بالای ۸ میلیون) + ۵٪ تخفیف». */
 function renderMargin(m: AppliedMargin, settings: PricingSettings): string {
@@ -304,14 +310,7 @@ function renderMargin(m: AppliedMargin, settings: PricingSettings): string {
   if (m.discountExtraBp) parts.push(`${bpToPercent(m.discountExtraBp)}٪ تخفیف`);
   let source = "سود همین کالا";
   if (m.source === "category") source = "سود دسته";
-  if (m.source === "tier" && m.tier) {
-    const i = settings.marginTiers.findIndex((t) => t.upToToman === m.tier!.upToToman);
-    const prev = settings.marginTiers[i - 1]?.upToToman;
-    source =
-      m.tier.upToToman === null
-        ? `پله‌ی بالای ${millions(prev ?? 0)}`
-        : `پله‌ی تا ${millions(m.tier.upToToman)}`;
-  }
+  if (m.source === "tier" && m.tier) source = `پله‌ی ${tierRange(m.tier.fromToman, m.tier.upToToman)}`;
   const text = `${parts.join(" + ")} (${source})`;
   return m.floorApplied
     ? `<s>${text}</s> کف سود ${tomanFormat.format(settings.minProfitToman)} تومان`
@@ -345,7 +344,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const hero = !sale
     ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
     : `<div class="hero"><span>قیمت فروش</span><strong>${money(sale.salePrice)}</strong></div>
-  <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${percentFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b>${sale.margin.floorApplied ? " · <b>کف سود</b>" : ""}</p>`;
+  <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${decimalFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b>${sale.margin.floorApplied ? " · <b>کف سود</b>" : ""}</p>`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}

@@ -181,7 +181,7 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
         fixedToman: 0,
         discountExtraBp: 0,
         floorApplied: false,
-        tier: { upToToman: null, percentBp: 1700 },
+        tier: { fromToman: 8_000_000, upToToman: null, percentBp: 1700 },
       });
       expect(r.sale?.realMarginPercent).toBeCloseTo(15.21, 2); // 2,432,000 ÷ 15,990,000
     });
@@ -263,6 +263,14 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       ).toThrow(UserError);
       expect(() =>
         s.updateSettings({ marginTiers: [{ upToToman: "3000000", percent: "30" }] }),
+      ).toThrow(UserError);
+      expect(() =>
+        s.updateSettings({
+          marginTiers: [
+            { upToToman: "0", percent: "30" },
+            { upToToman: "", percent: "17" },
+          ],
+        }),
       ).toThrow(UserError);
     });
 

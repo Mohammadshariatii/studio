@@ -57,9 +57,7 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         saleRounding: isSaleRounding(get("sale_rounding"))
           ? (get("sale_rounding") as SaleRounding)
           : seedSettings.saleRounding,
-        marginTiers: get("margin_tiers")
-          ? (JSON.parse(String(get("margin_tiers"))) as MarginTier[])
-          : structuredClone(seedSettings.marginTiers),
+        marginTiers: readTiers(get("margin_tiers")),
         minProfitToman: Number(get("min_profit_toman") ?? seedSettings.minProfitToman),
         discountExtraBp: Number(get("discount_extra_bp") ?? seedSettings.discountExtraBp),
       };
@@ -154,6 +152,23 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
   };
 }
 
+/** پله‌های ذخیره‌شده؛ اگر نیست یا خراب است، پله‌های پیش‌فرض. */
+function readTiers(raw: unknown): MarginTier[] {
+  try {
+    const tiers: unknown = JSON.parse(String(raw));
+    const ok =
+      Array.isArray(tiers) &&
+      tiers.length > 0 &&
+      tiers.every(
+        (t, i) =>
+          Number.isInteger(t?.percentBp) &&
+          (i === tiers.length - 1 ? t.upToToman === null : Number.isInteger(t.upToToman)),
+      );
+    if (ok) return tiers as MarginTier[];
+  } catch {}
+  return structuredClone(seedSettings.marginTiers);
+}
+
 function rowToRouteRate(r: Record<string, unknown>): RouteRate {
   return { routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) };
 }
@@ -196,11 +211,14 @@ function migrateToV6(db: DatabaseSync) {
     const setWeight = db.prepare(
       "UPDATE categories SET default_weight_grams = ? WHERE id = ? AND default_weight_grams = ?",
     );
+    // اسم «کاپشن سبک» فقط اگر وزن هنوز ۱٫۲ کیلوی قبلی است؛ وگرنه کاربر خودش دسته را تنظیم کرده.
+    db.prepare(
+      "UPDATE categories SET name = 'کاپشن سبک' WHERE id = 'jacket' AND name = 'کاپشن' AND default_weight_grams = 1200",
+    ).run();
     setWeight.run(200, "tshirt", 250);
     setWeight.run(600, "jeans", 700);
     setWeight.run(500, "bag", 600);
     setWeight.run(600, "jacket", 1200);
-    db.prepare("UPDATE categories SET name = 'کاپشن سبک' WHERE id = 'jacket' AND name = 'کاپشن'").run();
 
     db.prepare(
       `INSERT OR IGNORE INTO categories (id, name, default_weight_grams, sort)

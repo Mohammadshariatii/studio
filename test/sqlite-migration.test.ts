@@ -87,4 +87,27 @@ describe("migration پایگاه داده", () => {
     const fresh = createSqliteStore(":memory:").listCategories();
     expect(fresh.map((c) => c.id)).toEqual(seedCategories.map((c) => c.id));
   });
+
+  it("کاپشنی که کاربر وزنش را عوض کرده، اسم «کاپشن سبک» نمی‌گیرد", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      UPDATE categories SET name = 'کاپشن', default_weight_grams = 1500 WHERE id = 'jacket';
+      PRAGMA user_version = 5;
+    `);
+    raw.close();
+    const jacket = createSqliteStore(path).listCategories().find((c) => c.id === "jacket");
+    expect(jacket).toMatchObject({ name: "کاپشن", defaultWeightGrams: 1500 });
+  });
+
+  it("پله‌های خراب در پایگاه داده صفحه را نمی‌خوابانند؛ پله‌های پیش‌فرض به کار می‌روند", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`INSERT INTO settings (key, value) VALUES ('margin_tiers', '[{"upToToman":5}]')`);
+    raw.close();
+    const tiers = createSqliteStore(path).getSettings().marginTiers;
+    expect(tiers.at(-1)).toEqual({ upToToman: null, percentBp: 1700 });
+  });
 });

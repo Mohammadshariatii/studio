@@ -36,7 +36,7 @@ export interface SettingsInput {
   /** «490-990» یا «990»؛ هر مقدار دیگر خطای کاربر است. */
   saleRounding?: string;
   /** پله‌های سود، از ارزان به گران؛ سقف پله‌ی آخر خالی است. */
-  marginTiers?: { upToToman: string; percent: string }[];
+  marginTiers?: TierInput[];
   minProfitToman?: string;
   discountExtraPercent?: string;
 }
@@ -93,7 +93,18 @@ export interface AppliedMargin extends Margin {
   /** سود حساب‌شده کمتر از کف سود بود و کف سود جایش را گرفت. */
   floorApplied: boolean;
   /** پله‌ای که به کار رفت، فقط وقتی source برابر «tier» است. */
-  tier?: MarginTier;
+  tier?: AppliedTier;
+}
+
+/** پله‌ی سود با کفش: قیمت تمام‌شده بالای fromToman و تا upToToman. */
+export interface AppliedTier extends MarginTier {
+  fromToman: number;
+}
+
+/** یک پله‌ی سود همان‌طور که کاربر تایپ کرده؛ سقف پله‌ی آخر خالی است. */
+export interface TierInput {
+  upToToman: string;
+  percent: string;
 }
 
 /** هشدار ساخت‌یافته‌ی قیمت‌گذاری، با شدت و متن فارسی آماده‌ی نمایش. */
@@ -153,15 +164,7 @@ export function createStudio({ store, clock }: StudioDeps) {
       if (!store.listCategories().some((c) => c.id === categoryId)) {
         throw new UserError(`دسته‌ی ناشناخته: ${categoryId}`);
       }
-      store.saveCategoryMargin(
-        categoryId,
-        blank(input.percent) && blank(input.fixedToman)
-          ? null
-          : {
-              percentBp: blank(input.percent) ? 0 : toMinorUnits(input.percent, 2),
-              fixedToman: blank(input.fixedToman) ? 0 : toMinorUnits(input.fixedToman, 0),
-            },
-      );
+      store.saveCategoryMargin(categoryId, parseMargin(input.percent, input.fixedToman));
     },
 
     /** آخرین نرخ هر روش فعال و سن آن به روز (به وقت تهران). */
@@ -202,15 +205,10 @@ export function createStudio({ store, clock }: StudioDeps) {
       const category = store.listCategories().find((c) => c.id === input.categoryId);
       if (!category) throw new UserError(`دسته‌ی ناشناخته: ${input.categoryId}`);
       const settings = store.getSettings();
-      const ownMargin = !blank(input.marginPercent) || !blank(input.marginFixedToman);
+      // اگر کاربر برای همین کالا درصد یا مبلغ نوشته، فقط همان حساب می‌شود (خانه‌ی خالی = صفر).
+      const ownMargin = parseMargin(input.marginPercent, input.marginFixedToman);
       const choice: MarginChoice = ownMargin
-        ? {
-            source: "product",
-            margin: {
-              percentBp: blank(input.marginPercent) ? 0 : toMinorUnits(input.marginPercent, 2),
-              fixedToman: blank(input.marginFixedToman) ? 0 : toMinorUnits(input.marginFixedToman, 0),
-            },
-          }
+        ? { source: "product", margin: ownMargin }
         : category.margin
           ? { source: "category", margin: category.margin }
           : { source: "tier" };
@@ -268,8 +266,17 @@ export function createStudio({ store, clock }: StudioDeps) {
   };
 }
 
+/** سود تایپ‌شده (درصد و مبلغ ثابت)؛ اگر هر دو خالی است null، وگرنه خانه‌ی خالی صفر است. */
+function parseMargin(percent: string | undefined, fixedToman: string | undefined): Margin | null {
+  if (blank(percent) && blank(fixedToman)) return null;
+  return {
+    percentBp: blank(percent) ? 0 : toMinorUnits(percent, 2),
+    fixedToman: blank(fixedToman) ? 0 : toMinorUnits(fixedToman, 0),
+  };
+}
+
 /** پله‌های تایپ‌شده را می‌خواند: سقف‌ها صعودی، و پله‌ی آخر بی‌سقف. */
-function parseTiers(raw: { upToToman: string; percent: string }[]): MarginTier[] {
+function parseTiers(raw: TierInput[]): MarginTier[] {
   if (raw.length === 0) throw new UserError("دست‌کم یک پله‌ی سود لازم است.");
   const tiers = raw.map((t, i) => {
     const last = i === raw.length - 1;
@@ -281,8 +288,8 @@ function parseTiers(raw: { upToToman: string; percent: string }[]): MarginTier[]
       percentBp: toMinorUnits(t.percent, 2),
     };
   });
-  for (let i = 1; i < tiers.length - 1; i++) {
-    if (tiers[i]!.upToToman! <= tiers[i - 1]!.upToToman!) {
+  for (let i = 0; i < tiers.length - 1; i++) {
+    if (tiers[i]!.upToToman! <= (tiers[i - 1]?.upToToman ?? 0)) {
       throw new UserError("سقف هر پله باید از پله‌ی قبلی بیشتر باشد.");
     }
   }

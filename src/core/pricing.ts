@@ -1,7 +1,7 @@
 // قاعده‌های قیمت فروش. همه‌ی مبالغ تومان و عدد صحیح‌اند.
 
 import type { Margin, MarginTier, PricingSettings, SaleRounding } from "./model.ts";
-import type { AppliedMargin, SalePricing } from "./studio.ts";
+import type { AppliedMargin, AppliedTier, SalePricing } from "./studio.ts";
 
 /** سودی که کاربر برای کالا یا دسته گذاشته؛ اگر هیچ‌کدام نیست، پله‌ها. */
 export type MarginChoice =
@@ -32,11 +32,11 @@ export function roundUpSalePrice(toman: number, pattern: SaleRounding): number {
   throw new Error("unreachable");
 }
 
-/** پله‌ای که قیمت تمام‌شده در آن است؛ مرز هر پله جزو همان پله است. */
-export function tierFor(landedCost: number, tiers: MarginTier[]): MarginTier {
-  const tier = tiers.find((t) => t.upToToman === null || landedCost <= t.upToToman);
-  if (!tier) throw new Error("پله‌ی آخر باید بی‌سقف باشد");
-  return tier;
+/** پله‌ای که قیمت تمام‌شده در آن است، با کف پله؛ مرز هر پله جزو همان پله است. */
+export function tierFor(landedCost: number, tiers: MarginTier[]): AppliedTier {
+  const i = tiers.findIndex((t) => t.upToToman === null || landedCost <= t.upToToman);
+  if (i < 0) throw new Error("پله‌ی آخر باید بی‌سقف باشد");
+  return { ...tiers[i]!, fromToman: tiers[i - 1]?.upToToman ?? 0 };
 }
 
 /**
