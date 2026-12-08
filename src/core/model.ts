@@ -40,5 +40,5 @@ export interface StudioStore {
   /** نرخ یک روز را ثبت می‌کند؛ اگر برای همان روز نرخی هست، جایش را می‌گیرد. */
   saveRouteRate(rate: RouteRate): void;
   /** همه‌ی نرخ‌های یک روش، جدیدترین اول. */
-  listRouteRates(routeId: string): RouteRate[];
+  listRouteRates(routeId: string, limit: number): RouteRate[];
 }

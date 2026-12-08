@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createStudio } from "../core/studio.ts";
 import { createSqliteStore } from "../core/sqlite-store.ts";
-import { InvalidNumberError } from "../core/numbers.ts";
+import { UserError } from "../core/errors.ts";
 import { renderPage, type FormValues, type PageState } from "./page.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -45,7 +45,8 @@ createServer(async (req, res) => {
       try {
         studio.setRouteRate(form.get("routeId") ?? "", form.get("toman") ?? "");
       } catch (e) {
-        return sendPage(res, { ...baseState(), rateError: errorText(e) });
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, { ...baseState(), rateError: e.message });
       }
       res.writeHead(303, { location: "/" }).end();
       return;
@@ -66,7 +67,8 @@ createServer(async (req, res) => {
       try {
         state.routes = studio.priceProduct(state.values).routes;
       } catch (e) {
-        state.error = errorText(e);
+        if (!(e instanceof UserError)) throw e;
+        state.error = e.message;
       }
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
@@ -95,10 +97,6 @@ function baseState(): PageState {
 function sendPage(res: import("node:http").ServerResponse, state: PageState) {
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(renderPage(state));
-}
-
-function errorText(e: unknown): string {
-  return e instanceof InvalidNumberError ? `${e.message}. فقط عدد بنویس.` : String((e as Error).message);
 }
 
 function notFound(res: import("node:http").ServerResponse) {

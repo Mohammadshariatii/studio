@@ -15,10 +15,11 @@ export function createMemoryStore(): StudioStore {
         .filter((r) => r.routeId === routeId && r.date <= onOrBefore)
         .sort((a, b) => b.date.localeCompare(a.date))[0];
     },
-    listRouteRates(routeId) {
+    listRouteRates(routeId, limit) {
       return rates
         .filter((r) => r.routeId === routeId)
         .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, limit)
         .map((r) => ({ ...r }));
     },
     saveRouteRate(rate) {

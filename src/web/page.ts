@@ -1,5 +1,5 @@
 import type { Category, RouteRate } from "../core/model.ts";
-import type { PriceInput, RoutePricing, Warning } from "../core/studio.ts";
+import type { PriceInput, RoutePricing, RouteRateStatus } from "../core/studio.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
@@ -12,10 +12,6 @@ const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
 /** تاریخ YYYY-MM-DD را شمسی نمایش می‌دهد، مثل «۱۴ آذر ۱۴۰۵». */
 function formatDate(isoDate: string): string {
   return persianDate.format(new Date(isoDate + "T12:00:00Z"));
-}
-
-function formatAge(ageDays: number): string {
-  return ageDays === 1 ? "دیروز" : `${tomanFormat.format(ageDays)} روز پیش`;
 }
 
 export function escapeHtml(s: string): string {
@@ -31,11 +27,7 @@ export interface FormValues extends Required<PriceInput> {
 }
 
 /** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
-export interface RateStatusView {
-  routeId: string;
-  routeName: string;
-  latest: RouteRate | undefined;
-  ageDays: number | null;
+export interface RateStatusView extends RouteRateStatus {
   history: RouteRate[];
 }
 
@@ -69,9 +61,9 @@ export function renderPage(state: PageState): string {
 <style>
 @font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Regular.woff2) format("woff2"); font-weight: 400; }
 @font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Bold.woff2) format("woff2"); font-weight: 700; }
-:root { --bg: #f7f5f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #e4e1dc; --accent: #0b6e4f; --bad: #b42318; }
+:root { --bg: #f7f5f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #e4e1dc; --accent: #0b6e4f; --bad: #b42318; --caution: #b54708; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #161616; --card: #202020; --text: #f2f2f2; --muted: #a0a0a5; --line: #333; --accent: #4cc497; --bad: #f97066; }
+  :root { --bg: #161616; --card: #202020; --text: #f2f2f2; --muted: #a0a0a5; --line: #333; --accent: #4cc497; --bad: #f97066; --caution: #fdb022; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.7 Vazirmatn, system-ui, sans-serif; }
@@ -93,6 +85,7 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .error { color: var(--bad); font-weight: 700; }
 .wait { color: var(--bad); }
 .warn { color: var(--bad); font-weight: 700; margin: 0 0 8px; }
+.warn.orange { color: var(--caution); }
 .rate-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; background: none; }
 .rate-form input { flex: 1; }
 .rate-form button { width: auto; margin: 0; padding: 10px 18px; }
@@ -132,14 +125,8 @@ function renderRateStatus(s: RateStatusView): string {
   const current = s.latest
     ? `${tomanFormat.format(s.latest.toman)} تومان، ${formatDate(s.latest.date)}`
     : "هنوز نرخی ثبت نشده";
-  const warn =
-    s.ageDays === null
-      ? `<p class="warn">نرخی ثبت نشده؛ قیمت‌گذاری با این روش ممکن نیست.</p>`
-      : s.ageDays > 0
-        ? `<p class="warn">نرخ امروز وارد نشده؛ آخرین نرخ مال ${formatAge(s.ageDays)} است.</p>`
-        : "";
+  const warn = s.warning ? `<p class="warn">${escapeHtml(s.warning.message)}</p>` : "";
   const history = s.history
-    .slice(0, 10)
     .map((r) => `<div class="row"><span>${formatDate(r.date)}</span><span>${tomanFormat.format(r.toman)}</span></div>`)
     .join("");
   return `<section class="card">
@@ -154,10 +141,6 @@ function renderRateStatus(s: RateStatusView): string {
   ${history ? `<details><summary>تاریخچه‌ی نرخ‌ها</summary>${history}</details>` : ""}
 </section>`;
 }
-
-const warningText: Record<Warning["kind"], (w: Warning) => string> = {
-  "stale-route-rate": (w) => `این قیمت با نرخ ${formatAge(w.ageDays)} حساب شده.`,
-};
 
 function renderRoute(r: RoutePricing): string {
   const rows: [string, string][] = [
@@ -175,7 +158,7 @@ function renderRoute(r: RoutePricing): string {
   const total = r.routePrice === null ? "—" : `${tomanFormat.format(r.routePrice)} تومان`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
-  ${r.warnings.map((w) => `<p class="warn">${escapeHtml(warningText[w.kind](w))}</p>`).join("")}
+  ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
   ${rows.map(([k, val]) => `<div class="row"><span>${k}</span><span>${val}</span></div>`).join("")}
   <div class="row total"><span>قیمت روش</span><span>${total}</span></div>
 </section>`;

@@ -1,8 +1,10 @@
 // خواندن عددهایی که کاربر تایپ می‌کند، با ارقام فارسی، عربی یا انگلیسی.
 
-export class InvalidNumberError extends Error {
+import { UserError } from "./errors.ts";
+
+export class InvalidNumberError extends UserError {
   constructor(readonly raw: string) {
-    super(`عدد نامعتبر: «${raw}»`);
+    super(`عدد نامعتبر: «${raw}». فقط عدد بنویس.`);
   }
 }
 

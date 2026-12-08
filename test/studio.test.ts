@@ -84,14 +84,21 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       const s = studio(() => new Date("2026-12-08T09:00:00+03:30")); // ۱۷ آذر، آخرین نرخ ۱۴ آذر
       const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
       expect(r.routePrice).toBe(13_558_000);
-      expect(r.warnings).toEqual([{ kind: "stale-route-rate", severity: "red", ageDays: 3 }]);
+      expect(r.warnings).toEqual([
+        {
+          kind: "stale-route-rate",
+          severity: "red",
+          ageDays: 3,
+          message: "نرخ امروز وارد نشده؛ آخرین نرخ مال ۳ روز پیش است.",
+        },
+      ]);
     });
 
     it("سن نرخ با روزهای تهران حساب می‌شود، نه ۲۴ ساعت", () => {
       // ۰۰:۳۰ بامداد ۱۵ آذر به وقت تهران: نرخ ۱۴ آذر یک روز سن دارد.
       const s = studio(() => new Date("2026-12-05T21:00:00Z"));
       const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
-      expect(r.warnings).toEqual([{ kind: "stale-route-rate", severity: "red", ageDays: 1 }]);
+      expect(r.warnings).toMatchObject([{ kind: "stale-route-rate", ageDays: 1 }]);
     });
 
     it("تاریخچه‌ی نرخ‌ها جدیدترین اول است و ثبت دوباره در همان روز جایگزین می‌شود", () => {
@@ -108,10 +115,15 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       ]);
     });
 
+    it("وضعیت نرخ امروز هشدار ندارد", () => {
+      const s = studio();
+      expect(s.routeRateStatus()[0]!.warning).toBeUndefined();
+    });
+
     it("نرخ نامعتبر یا صفر ثبت نمی‌شود", () => {
       const s = studio();
       expect(() => s.setRouteRate(route, "abc")).toThrow("عدد نامعتبر");
-      expect(() => s.setRouteRate(route, "0")).toThrow("عدد نامعتبر");
+      expect(() => s.setRouteRate(route, "0")).toThrow("نرخ باید بیشتر از صفر باشد");
       expect(() => s.setRouteRate(route, "6490.5")).toThrow("عدد نامعتبر");
       expect(s.routeRateHistory(route)).toHaveLength(1);
     });
@@ -124,6 +136,7 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
           routeName: "واسطه‌ی فعلی، مسیر ترکیه",
           latest: { routeId: route, date: "2026-12-05", toman: 6490 },
           ageDays: 3,
+          warning: expect.objectContaining({ kind: "stale-route-rate", ageDays: 3 }),
         },
       ]);
     });

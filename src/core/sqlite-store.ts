@@ -76,13 +76,15 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
           "SELECT route_id, date, toman FROM route_rates WHERE route_id = ? AND date <= ? ORDER BY date DESC LIMIT 1",
         )
         .get(routeId, onOrBefore);
-      return r && { routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) };
+      return r && rowToRouteRate(r);
     },
-    listRouteRates(routeId): RouteRate[] {
+    listRouteRates(routeId, limit): RouteRate[] {
       return db
-        .prepare("SELECT route_id, date, toman FROM route_rates WHERE route_id = ? ORDER BY date DESC")
-        .all(routeId)
-        .map((r) => ({ routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) }));
+        .prepare(
+          "SELECT route_id, date, toman FROM route_rates WHERE route_id = ? ORDER BY date DESC LIMIT ?",
+        )
+        .all(routeId, limit)
+        .map(rowToRouteRate);
     },
     saveRouteRate(rate) {
       db.prepare(
@@ -91,6 +93,10 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     },
     close: () => db.close(),
   };
+}
+
+function rowToRouteRate(r: Record<string, unknown>): RouteRate {
+  return { routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) };
 }
 
 function toTariff(kind: string, toman: number): ShippingTariff {
