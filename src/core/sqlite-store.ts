@@ -109,6 +109,18 @@ function migrate(db: DatabaseSync) {
   migrateToV1(db);
   migrateToV2(db);
   migrateToV3(db);
+  migrateToV4(db);
+}
+
+/** نسخه‌ی ۴: وزن پیش‌فرض بوت از تخمین اولیه‌ی ۱.۵ کیلو به ۱ کیلو؛ اگر کاربر عوضش کرده، دست نمی‌خورد. */
+function migrateToV4(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 4) return;
+  db.exec(`
+    BEGIN;
+    UPDATE categories SET default_weight_grams = 1000 WHERE id = 'boots' AND default_weight_grams = 1500;
+    PRAGMA user_version = 4;
+    COMMIT;
+  `);
 }
 
 /**

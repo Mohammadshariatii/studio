@@ -29,4 +29,14 @@ describe("migration پایگاه داده", () => {
     const [r] = studio.priceProduct({ sourcePrice: "1000", categoryId: "bag" }).routes;
     expect(r!.routePrice).toBe(6_880_000);
   });
+
+  it("وزن پیش‌فرض بوت در پایگاه داده‌ی قدیمی از ۱.۵ به ۱ کیلو می‌رسد", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec("UPDATE categories SET default_weight_grams = 1500 WHERE id = 'boots'; PRAGMA user_version = 3;");
+    raw.close();
+    const boots = createSqliteStore(path).listCategories().find((c) => c.id === "boots");
+    expect(boots?.defaultWeightGrams).toBe(1000);
+  });
 });

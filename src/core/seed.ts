@@ -8,8 +8,8 @@ export const seedCategories: Category[] = [
   { id: "jeans", name: "جین", defaultWeightGrams: 700 },
   { id: "jacket", name: "کاپشن", defaultWeightGrams: 1200 },
   { id: "shoes", name: "کفش و اسنیکر معمولی" },
-  // وزن پیش‌فرض بوت هنوز از کاربر پرسیده نشده؛ ۱.۵ کیلو تخمین است.
-  { id: "boots", name: "بوت و نیم‌بوت", defaultWeightGrams: 1500 },
+  // یک جفت نیم‌بوت روزمره بدون جعبه حدود ۰.۸ تا ۱ کیلو است (پژوهش ۱۷ آذر ۱۴۰۵).
+  { id: "boots", name: "بوت و نیم‌بوت", defaultWeightGrams: 1000 },
   { id: "bag", name: "کیف", defaultWeightGrams: 600 },
   { id: "perfume", name: "عطر" },
   { id: "cologne", name: "ادکلن" },
