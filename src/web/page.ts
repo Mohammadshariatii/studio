@@ -36,6 +36,8 @@ export interface RateStatusView extends RouteRateStatus {
 }
 
 export interface PageState {
+  /** صفحه‌ی اصلی فقط قیمت‌گذاری است؛ تنظیمات صفحه‌ی جداست. */
+  page?: "main" | "settings";
   categories: Category[];
   settings: PricingSettings;
   settingsMessage?: { ok: boolean; text: string };
@@ -84,7 +86,9 @@ main { max-width: 560px; margin: 0 auto; padding: 16px; }
 }
 .warn a { color: inherit; }
 .js #price-submit { display: none; }
-h1 { font-size: 1.3rem; margin: 8px 0 16px; }
+h1 { font-size: 1.3rem; margin: 0; }
+.top { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 16px; }
+.top a { color: var(--accent); text-decoration: none; font-weight: 700; }
 form, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
 label { display: block; font-size: .9rem; color: var(--muted); margin: 12px 0 4px; }
 label:first-child { margin-top: 0; }
@@ -128,47 +132,50 @@ summary { cursor: pointer; }
 </head>
 <body>
 <main>
-<h1>قیمت‌گذاری کالا</h1>
-${renderRateBanner(state)}
+<header class="top"><h1>${state.page === "settings" ? "تنظیمات" : "قیمت‌گذاری"}</h1>${
+    state.page === "settings" ? `<a href="/">← برگشت</a>` : `<a href="/settings">تنظیمات</a>`
+  }</header>
+${state.page === "settings" ? renderSettings(state) : renderMain(state, options)}
+</main>
+${state.page === "settings" ? "" : `<script>${quickModeScript}</script>`}
+</body>
+</html>`;
+}
+
+/** صفحه‌ی اصلی: قیمت لیر و دسته، و جواب. بقیه زیر «بیشتر». */
+function renderMain(state: PageState, options: string): string {
+  const v = state.values;
+  const more = Boolean(v.weightKg || v.volumeMl || v.discounted || v.marginPercent || v.marginFixedToman);
+  return `${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 <div class="workspace">
 <form id="price-form" method="post" action="/">
-  <label for="sourcePrice">قیمت مبدأ (لیر)</label>
-  <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required autofocus autocomplete="off" value="${escapeHtml(v.sourcePrice)}" placeholder="۱٬۹۸۹٫۰۶">
-  <div class="hint">پایین‌ترین قیمت سبد خرید را بنویس، با تخفیف سبد و قیمت Trendyol Plus؛ نه قیمت برچسب.</div>
+  <label for="sourcePrice">قیمت (لیر)</label>
+  <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required autofocus autocomplete="off" value="${escapeHtml(v.sourcePrice)}" placeholder="قیمت سبد خرید">
 
   <label for="categoryId">دسته</label>
   <select id="categoryId" name="categoryId">${v.categoryId ? "" : `<option value="" selected disabled>دسته را انتخاب کن</option>`}${options}</select>
 
-  <label for="weightKg">وزن (کیلو، اختیاری)</label>
-  <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
-
-  <label for="volumeMl">حجم (میل، برای عطر و ادکلن)</label>
-  <input id="volumeMl" name="volumeMl" inputmode="decimal" value="${escapeHtml(v.volumeMl)}" placeholder="مثلاً ۱۰۰؛ اگر وزن خالی است، وزن از روی حجم حدس زده می‌شود">
-
-  <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
-
-  <details${v.marginPercent || v.marginFixedToman ? " open" : ""}>
-    <summary>سود همین کالا (خالی = سود دسته یا پله‌ها)</summary>
-    <label for="marginPercent">درصد سود روی قیمت تمام‌شده</label>
-    <input id="marginPercent" name="marginPercent" inputmode="decimal" value="${escapeHtml(v.marginPercent)}" placeholder="مثلاً ۲۵">
-    <label for="marginFixedToman">سود ثابت (تومان)</label>
-    <input id="marginFixedToman" name="marginFixedToman" inputmode="numeric" value="${escapeHtml(v.marginFixedToman)}" placeholder="مثلاً ۲۰۰٬۰۰۰">
+  <details${more ? " open" : ""}>
+    <summary>بیشتر (وزن، حجم، تخفیف، سود دلخواه)</summary>
+    <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
+    <label for="weightKg">وزن (کیلو)</label>
+    <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن معمول دسته">
+    <label for="volumeMl">حجم عطر (میل)</label>
+    <input id="volumeMl" name="volumeMl" inputmode="decimal" value="${escapeHtml(v.volumeMl)}" placeholder="مثلاً ۱۰۰">
+    <label for="marginPercent">سود دلخواه (درصد)</label>
+    <input id="marginPercent" name="marginPercent" inputmode="decimal" value="${escapeHtml(v.marginPercent)}" placeholder="خالی = خودکار">
+    <label for="marginFixedToman">سود دلخواه (تومان)</label>
+    <input id="marginFixedToman" name="marginFixedToman" inputmode="numeric" value="${escapeHtml(v.marginFixedToman)}" placeholder="خالی = خودکار">
+    <label for="link">لینک کالا</label>
+    <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
   </details>
-
-  <label for="link">لینک کالا (برای مرجع)</label>
-  <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
 
   <button id="price-submit" type="submit">حساب کن</button>
 </form>
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 </div>
-<div id="rates">${state.rates.map(renderRateStatus).join("")}</div>
-${renderSettings(state)}
-</main>
-<script>${quickModeScript}</script>
-</body>
-</html>`;
+<div id="rates">${state.rates.map(renderRateStatus).join("")}</div>`;
 }
 
 /** نتیجه‌ی قیمت‌گذاری (یا خطا)؛ در حالت سریع جداگانه هم فرستاده می‌شود. */
@@ -354,7 +361,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const hero = !sale
     ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
     : `<div class="hero"><span>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</span><strong>${money(sale.salePrice)}</strong></div>
-  <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${decimalFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b>${sale.margin.floorApplied ? " · <b>کف سود</b>" : ""}</p>`;
+  <p class="sub">برایت تمام می‌شود <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b></p>`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}

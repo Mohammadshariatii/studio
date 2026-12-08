@@ -82,9 +82,13 @@ createServer(async (req, res) => {
         }
       } catch (e) {
         if (!(e instanceof UserError)) throw e;
-        return sendPage(res, { ...baseState(), settingsMessage: { ok: false, text: e.message } });
+        return sendPage(res, {
+          ...baseState(),
+          page: "settings",
+          settingsMessage: { ok: false, text: e.message },
+        });
       }
-      res.writeHead(303, { location: "/?saved=1#settings" }).end();
+      res.writeHead(303, { location: "/settings?saved=1" }).end();
       return;
     }
 
@@ -95,10 +99,15 @@ createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "GET" && url.pathname === "/settings") {
+      const state: PageState = { ...baseState(), page: "settings" };
+      if (url.searchParams.get("saved")) state.settingsMessage = { ok: true, text: "✓ ثبت شد." };
+      return sendPage(res, state);
+    }
+
     if (url.pathname !== "/") return notFound(res);
 
     const state: PageState = baseState();
-    if (url.searchParams.get("saved")) state.settingsMessage = { ok: true, text: "✓ ثبت شد." };
 
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));
