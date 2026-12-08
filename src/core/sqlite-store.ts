@@ -1,0 +1,122 @@
+import { DatabaseSync } from "node:sqlite";
+import type { Category, PurchaseRoute, RouteRate, ShippingTariff, StudioStore } from "./model.ts";
+import { seedCategories, seedRouteRates, seedRoutes } from "./seed.ts";
+
+const SCHEMA_V1 = `
+CREATE TABLE categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  default_weight_grams INTEGER,
+  sort INTEGER NOT NULL
+);
+CREATE TABLE routes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  active INTEGER NOT NULL,
+  round_down_to INTEGER NOT NULL
+);
+CREATE TABLE tariffs (
+  route_id TEXT NOT NULL REFERENCES routes(id),
+  category_id TEXT NOT NULL REFERENCES categories(id),
+  kind TEXT NOT NULL CHECK (kind IN ('per-kg', 'per-item', 'quote')),
+  toman INTEGER,
+  PRIMARY KEY (route_id, category_id)
+);
+CREATE TABLE route_rates (
+  route_id TEXT NOT NULL REFERENCES routes(id),
+  date TEXT NOT NULL,
+  toman INTEGER NOT NULL,
+  PRIMARY KEY (route_id, date)
+);
+`;
+
+/** ذخیره‌سازی SQLite. با path برابر ":memory:" برای تست هم کار می‌کند. */
+export function createSqliteStore(path: string): StudioStore & { close(): void } {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+  migrate(db);
+
+  return {
+    listCategories(): Category[] {
+      return db
+        .prepare("SELECT id, name, default_weight_grams FROM categories ORDER BY sort")
+        .all()
+        .map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          ...(r.default_weight_grams == null
+            ? {}
+            : { defaultWeightGrams: Number(r.default_weight_grams) }),
+        }));
+    },
+    listRoutes(): PurchaseRoute[] {
+      const tariffRows = db.prepare("SELECT route_id, category_id, kind, toman FROM tariffs").all();
+      return db
+        .prepare("SELECT id, name, currency, active, round_down_to FROM routes ORDER BY rowid")
+        .all()
+        .map((r) => {
+          const tariffs: Record<string, ShippingTariff> = {};
+          for (const t of tariffRows.filter((t) => t.route_id === r.id)) {
+            tariffs[String(t.category_id)] = toTariff(String(t.kind), Number(t.toman));
+          }
+          return {
+            id: String(r.id),
+            name: String(r.name),
+            currency: "TRY",
+            active: r.active === 1,
+            roundDownTo: Number(r.round_down_to),
+            tariffs,
+          };
+        });
+    },
+    latestRouteRate(routeId, onOrBefore): RouteRate | undefined {
+      const r = db
+        .prepare(
+          "SELECT route_id, date, toman FROM route_rates WHERE route_id = ? AND date <= ? ORDER BY date DESC LIMIT 1",
+        )
+        .get(routeId, onOrBefore);
+      return r && { routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) };
+    },
+    close: () => db.close(),
+  };
+}
+
+function toTariff(kind: string, toman: number): ShippingTariff {
+  if (kind === "per-kg") return { kind, tomanPerKg: toman };
+  if (kind === "per-item") return { kind, tomanPerItem: toman };
+  return { kind: "quote" };
+}
+
+function migrate(db: DatabaseSync) {
+  const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
+  if (version >= 1) return;
+  db.exec("BEGIN");
+  try {
+    db.exec(SCHEMA_V1);
+    const cat = db.prepare(
+      "INSERT INTO categories (id, name, default_weight_grams, sort) VALUES (?, ?, ?, ?)",
+    );
+    seedCategories.forEach((c, i) => cat.run(c.id, c.name, c.defaultWeightGrams ?? null, i));
+    const route = db.prepare(
+      "INSERT INTO routes (id, name, currency, active, round_down_to) VALUES (?, ?, ?, ?, ?)",
+    );
+    const tariff = db.prepare(
+      "INSERT INTO tariffs (route_id, category_id, kind, toman) VALUES (?, ?, ?, ?)",
+    );
+    for (const r of seedRoutes) {
+      route.run(r.id, r.name, r.currency, r.active ? 1 : 0, r.roundDownTo);
+      for (const [categoryId, t] of Object.entries(r.tariffs)) {
+        const toman = t.kind === "per-kg" ? t.tomanPerKg : t.kind === "per-item" ? t.tomanPerItem : null;
+        tariff.run(r.id, categoryId, t.kind, toman);
+      }
+    }
+    const rate = db.prepare("INSERT INTO route_rates (route_id, date, toman) VALUES (?, ?, ?)");
+    for (const r of seedRouteRates) rate.run(r.routeId, r.date, r.toman);
+    db.exec("PRAGMA user_version = 1");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
