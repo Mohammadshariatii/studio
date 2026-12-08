@@ -47,6 +47,12 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.routeRate).toEqual({ toman: 6490, date: "2026-12-05" });
     });
 
+    it("کیف با کرایه‌ی کیلویی و وزن پیش‌فرض ۰.۶ کیلو قیمت می‌خورد", () => {
+      const r = intermediary(studio().priceProduct({ sourcePrice: "1000", categoryId: "bag" }));
+      expect(r.shippingFee).toBe(390_000);
+      expect(r.routePrice).toBe(6_880_000); // 6,490,000 + 390,000
+    });
+
     it("برای دسته‌ی استعلامی قیمت روش نمی‌دهد و منتظر استعلام کرایه است", () => {
       const r = intermediary(studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume" }));
       expect(r.awaitingShippingQuote).toBe(true);

@@ -106,6 +106,33 @@ function toTariff(kind: string, toman: number): ShippingTariff {
 }
 
 function migrate(db: DatabaseSync) {
+  migrateToV1(db);
+  migrateToV2(db);
+}
+
+/** نسخه‌ی ۲: دسته‌ی کیف (۱۷ آذر ۱۴۰۵)، برای پایگاه داده‌هایی که پیش از آن ساخته شده‌اند. */
+function migrateToV2(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 2) return;
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      `INSERT OR IGNORE INTO categories (id, name, default_weight_grams, sort)
+       VALUES ('bag', 'کیف', 600, (SELECT COALESCE(MAX(sort), 0) + 1 FROM categories))`,
+    ).run();
+    if (db.prepare("SELECT 1 FROM routes WHERE id = 'intermediary-tr'").get()) {
+      db.prepare(
+        "INSERT OR IGNORE INTO tariffs (route_id, category_id, kind, toman) VALUES ('intermediary-tr', 'bag', 'per-kg', 650000)",
+      ).run();
+    }
+    db.exec("PRAGMA user_version = 2");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+function migrateToV1(db: DatabaseSync) {
   const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
   if (version >= 1) return;
   db.exec("BEGIN");

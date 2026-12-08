@@ -68,6 +68,13 @@ export function renderPage(state: PageState): string {
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.7 Vazirmatn, system-ui, sans-serif; }
 main { max-width: 560px; margin: 0 auto; padding: 16px; }
+@media (min-width: 900px) {
+  main { max-width: 1040px; }
+  .workspace { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .workspace #results { position: sticky; top: 16px; }
+}
+.warn a { color: inherit; }
+.js #price-submit { display: none; }
 h1 { font-size: 1.3rem; margin: 8px 0 16px; }
 form, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
 label { display: block; font-size: .9rem; color: var(--muted); margin: 12px 0 4px; }
@@ -96,14 +103,11 @@ summary { cursor: pointer; }
 <body>
 <main>
 <h1>قیمت‌گذاری کالا</h1>
-${state.rates.map(renderRateStatus).join("")}
-${state.rateError ? `<p class="card error">${escapeHtml(state.rateError)}</p>` : ""}
-<form method="post" action="/">
-  <label for="link">لینک کالا (برای مرجع)</label>
-  <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
-
+${state.rates.filter((r) => r.warning).length || state.rateError ? `<p class="card warn"><a href="#rates">${escapeHtml(state.rateError ?? "نرخ امروز را وارد کن")} ↓</a></p>` : ""}
+<div class="workspace">
+<form id="price-form" method="post" action="/">
   <label for="sourcePrice">قیمت مبدأ (لیر)</label>
-  <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required value="${escapeHtml(v.sourcePrice)}" placeholder="۱٬۹۸۹٫۰۶">
+  <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required autofocus autocomplete="off" value="${escapeHtml(v.sourcePrice)}" placeholder="۱٬۹۸۹٫۰۶">
   <div class="hint">پایین‌ترین قیمت سبد خرید را بنویس، با تخفیف سبد و قیمت Trendyol Plus؛ نه قیمت برچسب.</div>
 
   <label for="categoryId">دسته</label>
@@ -112,16 +116,63 @@ ${state.rateError ? `<p class="card error">${escapeHtml(state.rateError)}</p>` :
   <label for="weightKg">وزن (کیلو، اختیاری)</label>
   <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
 
-  <button type="submit">حساب کن</button>
+  <label for="link">لینک کالا (برای مرجع)</label>
+  <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
+
+  <button id="price-submit" type="submit">حساب کن</button>
 </form>
-${state.error ? `<p class="card error">${escapeHtml(state.error)}</p>` : ""}
-${(state.routes ?? []).map(renderRoute).join("")}
+<div id="results" aria-live="polite">${renderResults(state)}</div>
+</div>
+${state.rates.map(renderRateStatus).join("")}
+${state.rateError ? `<p class="card error">${escapeHtml(state.rateError)}</p>` : ""}
 </main>
+<script>${quickModeScript}</script>
 </body>
 </html>`;
 }
 
-function renderRateStatus(s: RateStatusView): string {
+/** نتیجه‌ی قیمت‌گذاری (یا خطا)؛ در حالت سریع جداگانه هم فرستاده می‌شود. */
+export function renderResults(state: Pick<PageState, "routes" | "error">): string {
+  if (state.error) return `<p class="card error">${escapeHtml(state.error)}</p>`;
+  return (state.routes ?? []).map(renderRoute).join("");
+}
+
+// حالت سریع: جواب هم‌زمان با تایپ، و یادآوری آخرین دسته روی همین دستگاه.
+// بدون JavaScript، فرم با دکمه‌ی «حساب کن» کار می‌کند.
+const quickModeScript = `
+(() => {
+  const form = document.getElementById("price-form");
+  const results = document.getElementById("results");
+  const price = document.getElementById("sourcePrice");
+  const category = document.getElementById("categoryId");
+  const KEY = "studio:lastCategory";
+  document.documentElement.classList.add("js");
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (!price.value && saved && [...category.options].some((o) => o.value === saved)) {
+      category.value = saved;
+    }
+  } catch {}
+  if (!price.value) price.focus();
+  let timer, seq = 0;
+  async function update() {
+    const mine = ++seq;
+    if (!price.value.trim()) { results.innerHTML = ""; return; }
+    try {
+      const res = await fetch("/results", { method: "POST", body: new URLSearchParams(new FormData(form)) });
+      if (mine === seq && res.ok) results.innerHTML = await res.text();
+    } catch {}
+  }
+  form.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 150); });
+  category.addEventListener("change", () => {
+    try { localStorage.setItem(KEY, category.value); } catch {}
+    update();
+  });
+  form.addEventListener("submit", (e) => { e.preventDefault(); update(); });
+})();
+`;
+
+function renderRateStatus(s: RateStatusView, i: number): string {
   const current = s.latest
     ? `${tomanFormat.format(s.latest.toman)} تومان، ${formatDate(s.latest.date)}`
     : "هنوز نرخی ثبت نشده";
@@ -129,7 +180,7 @@ function renderRateStatus(s: RateStatusView): string {
   const history = s.history
     .map((r) => `<div class="row"><span>${formatDate(r.date)}</span><span>${tomanFormat.format(r.toman)}</span></div>`)
     .join("");
-  return `<section class="card">
+  return `<section class="card"${i === 0 ? ' id="rates"' : ""}>
   <h2>نرخ امروز: ${escapeHtml(s.routeName)}</h2>
   ${warn}
   <div class="row"><span>آخرین نرخ</span><span>${current}</span></div>

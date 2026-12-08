@@ -10,6 +10,7 @@ export const seedCategories: Category[] = [
   { id: "shoes", name: "کفش و اسنیکر معمولی" },
   // وزن پیش‌فرض بوت هنوز از کاربر پرسیده نشده؛ ۱.۵ کیلو تخمین است.
   { id: "boots", name: "بوت و نیم‌بوت", defaultWeightGrams: 1500 },
+  { id: "bag", name: "کیف", defaultWeightGrams: 600 },
   { id: "perfume", name: "عطر" },
   { id: "cologne", name: "ادکلن" },
   { id: "watch", name: "ساعت" },
@@ -34,6 +35,7 @@ export const seedRoutes: PurchaseRoute[] = [
       jacket: perKg,
       shoes: { kind: "per-item", tomanPerItem: 650_000 },
       boots: perKg,
+      bag: perKg,
       perfume: quote,
       cologne: quote,
       watch: quote,

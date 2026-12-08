@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createStudio } from "../core/studio.ts";
 import { createSqliteStore } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
-import { renderPage, type FormValues, type PageState } from "./page.ts";
+import { renderPage, renderResults, type FormValues, type PageState } from "./page.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const dataDir = process.env.STUDIO_DATA_DIR ?? join(root, "data");
@@ -52,24 +52,20 @@ createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/results") {
+      const values = readPriceForm(await readBody(req));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(renderResults(price(values)));
+      return;
+    }
+
     if (url.pathname !== "/") return notFound(res);
 
     const state: PageState = baseState();
 
     if (req.method === "POST") {
-      const form = new URLSearchParams(await readBody(req));
-      state.values = {
-        link: form.get("link") ?? "",
-        sourcePrice: form.get("sourcePrice") ?? "",
-        categoryId: form.get("categoryId") ?? "",
-        weightKg: form.get("weightKg") ?? "",
-      };
-      try {
-        state.routes = studio.priceProduct(state.values).routes;
-      } catch (e) {
-        if (!(e instanceof UserError)) throw e;
-        state.error = e.message;
-      }
+      state.values = readPriceForm(await readBody(req));
+      Object.assign(state, price(state.values));
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
       return;
@@ -83,6 +79,25 @@ createServer(async (req, res) => {
 }).listen(PORT, HOST, () => {
   console.log(`استودیو روشن شد: http://localhost:${PORT}`);
 });
+
+function readPriceForm(body: string): FormValues {
+  const form = new URLSearchParams(body);
+  return {
+    link: form.get("link") ?? "",
+    sourcePrice: form.get("sourcePrice") ?? "",
+    categoryId: form.get("categoryId") ?? "",
+    weightKg: form.get("weightKg") ?? "",
+  };
+}
+
+function price(values: FormValues): Pick<PageState, "routes" | "error"> {
+  try {
+    return { routes: studio.priceProduct(values).routes };
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    return { error: e.message };
+  }
+}
 
 function baseState(): PageState {
   return {
