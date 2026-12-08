@@ -151,12 +151,12 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
   describe("حاشیه‌ی سود و قیمت فروش", () => {
     it("با سود پیش‌فرض دسته (۲۰٪)، قیمت فروش رو به بالا به x,490,000 یا x,990,000 رُند می‌شود", () => {
       const r = intermediary(studio().priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
-      expect(r.landedCost).toBe(13_558_000);
-      expect(r.salePrice).toBe(16_490_000); // 13,558,000 + 2,711,600 = 16,269,600 → 16,490,000
-      expect(r.profit).toBe(2_932_000);
-      expect(r.roundingGain).toBe(220_400);
+      expect(r.sale?.landedCost).toBe(13_558_000);
+      expect(r.sale?.salePrice).toBe(16_490_000); // 13,558,000 + 2,711,600 = 16,269,600 → 16,490,000
+      expect(r.sale?.profit).toBe(2_932_000);
+      expect(r.sale?.roundingGain).toBe(220_400);
       expect(r.margin).toEqual({ percentBp: 2000, fixedToman: 0, isCategoryDefault: true });
-      expect(r.realMarginPercent).toBeCloseTo(17.78, 2); // 2,932,000 ÷ 16,490,000
+      expect(r.sale?.realMarginPercent).toBeCloseTo(17.78, 2); // 2,932,000 ÷ 16,490,000
     });
 
     // ۸۹۹٫۸۵ لیر × ۶٬۴۹۰ = ۵٬۸۴۰٬۰۲۶٫۵ + کرایه‌ی جفتی ۶۵۰٬۰۰۰ → قیمت روش دقیقاً ۶٬۴۹۰٬۰۰۰
@@ -164,43 +164,53 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
 
     it("سود اختصاصی کالا جای پیش‌فرض دسته را می‌گیرد؛ مبلغ دقیقاً روی مرز رُند نمی‌شود", () => {
       const r = intermediary(studio().priceProduct(onBoundary));
-      expect(r.landedCost).toBe(6_490_000);
+      expect(r.sale?.landedCost).toBe(6_490_000);
       expect(r.margin).toEqual({ percentBp: 0, fixedToman: 0, isCategoryDefault: false });
-      expect(r.salePrice).toBe(6_490_000);
-      expect(r.roundingGain).toBe(0);
+      expect(r.sale?.salePrice).toBe(6_490_000);
+      expect(r.sale?.roundingGain).toBe(0);
     });
 
     it("یک تومان بالای مرز به مرز بعدی می‌رود", () => {
       const s = studio();
       s.updateSettings({ fixedSideCostToman: "1" });
       const r = intermediary(s.priceProduct(onBoundary));
-      expect(r.sideCosts).toEqual({ fixed: 1, riskReserve: 0 });
-      expect(r.landedCost).toBe(6_490_001);
-      expect(r.salePrice).toBe(6_990_000);
+      expect(r.sale?.sideCosts).toEqual({ fixed: 1, riskReserve: 0 });
+      expect(r.sale?.landedCost).toBe(6_490_001);
+      expect(r.sale?.salePrice).toBe(6_990_000);
     });
 
     it("الگوی «فقط x,990»: ۶٬۴۹۰٬۰۰۰ به ۶٬۹۹۰٬۰۰۰ و ۶٬۹۹۰٬۰۰۱ به ۷٬۹۹۰٬۰۰۰ می‌رود", () => {
       const s = studio();
       s.updateSettings({ saleRounding: "990" });
-      expect(intermediary(s.priceProduct(onBoundary)).salePrice).toBe(6_990_000);
+      expect(intermediary(s.priceProduct(onBoundary)).sale?.salePrice).toBe(6_990_000);
       s.updateSettings({ fixedSideCostToman: "500001" }); // 6,490,000 + 500,001 = 6,990,001
-      expect(intermediary(s.priceProduct(onBoundary)).salePrice).toBe(7_990_000);
+      expect(intermediary(s.priceProduct(onBoundary)).sale?.salePrice).toBe(7_990_000);
+    });
+
+    it("لبه‌های دیگر: x,990,000 دقیقاً می‌ماند، و یک تومان بالاتر به میلیون بعد می‌رود", () => {
+      const s = studio();
+      s.updateSettings({ fixedSideCostToman: "500000" }); // 6,990,000
+      expect(intermediary(s.priceProduct(onBoundary)).sale?.salePrice).toBe(6_990_000);
+      s.updateSettings({ fixedSideCostToman: "500001" }); // 6,990,001
+      expect(intermediary(s.priceProduct(onBoundary)).sale?.salePrice).toBe(7_490_000);
+      s.updateSettings({ saleRounding: "990", fixedSideCostToman: "500000" });
+      expect(intermediary(s.priceProduct(onBoundary)).sale?.salePrice).toBe(6_990_000);
     });
 
     it("ذخیره‌ی ریسک درصدی از قیمت روش است و به قیمت تمام‌شده اضافه می‌شود", () => {
       const s = studio();
       s.updateSettings({ riskReservePercent: "۵" });
       const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
-      expect(r.sideCosts).toEqual({ fixed: 0, riskReserve: 677_900 });
-      expect(r.landedCost).toBe(14_235_900);
-      expect(r.salePrice).toBe(17_490_000); // 14,235,900 × 1.2 = 17,083,080
+      expect(r.sale?.sideCosts).toEqual({ fixed: 0, riskReserve: 677_900 });
+      expect(r.sale?.landedCost).toBe(14_235_900);
+      expect(r.sale?.salePrice).toBe(17_490_000); // 14,235,900 × 1.2 = 17,083,080
     });
 
     it("سود پیش‌فرض دسته قابل تغییر است: درصد و مبلغ ثابت", () => {
       const s = studio();
       s.setCategoryMargin("shoes", { percent: "30", fixedToman: "100000" });
       const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
-      expect(r.salePrice).toBe(17_990_000); // 13,558,000 + 4,067,400 + 100,000 = 17,725,400
+      expect(r.sale?.salePrice).toBe(17_990_000); // 13,558,000 + 4,067,400 + 100,000 = 17,725,400
       expect(s.listCategories().find((c) => c.id === "shoes")!.margin).toEqual({
         percentBp: 3000,
         fixedToman: 100_000,
@@ -209,8 +219,7 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
 
     it("دسته‌ی استعلامی تا کرایه معلوم نیست قیمت فروش ندارد", () => {
       const r = intermediary(studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume" }));
-      expect(r.salePrice).toBeNull();
-      expect(r.landedCost).toBeNull();
+      expect(r.sale).toBeNull();
     });
   });
 });

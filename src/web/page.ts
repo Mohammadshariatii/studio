@@ -38,7 +38,7 @@ export interface RateStatusView extends RouteRateStatus {
 export interface PageState {
   categories: Category[];
   settings: PricingSettings;
-  settingsMessage?: string;
+  settingsMessage?: { ok: boolean; text: string };
   rates: RateStatusView[];
   rateError?: string;
   values: FormValues;
@@ -246,7 +246,7 @@ function renderSettings(state: PageState): string {
     .join("");
   return `<section class="card" id="settings">
   <h2>تنظیمات قیمت‌گذاری</h2>
-  ${state.settingsMessage ? `<p class="${state.settingsMessage.startsWith("✓") ? "ok" : "error"}">${escapeHtml(state.settingsMessage)}</p>` : ""}
+  ${state.settingsMessage ? `<p class="${state.settingsMessage.ok ? "ok" : "error"}">${escapeHtml(state.settingsMessage.text)}</p>` : ""}
   <form method="post" action="/settings" style="padding:0;border:0;background:none;margin:0">
     <label for="fixedSideCostToman">هزینه‌ی ثابت جانبی هر کالا (تومان)</label>
     <input id="fixedSideCostToman" name="fixedSideCostToman" inputmode="numeric" value="${s.fixedSideCostToman}">
@@ -289,16 +289,19 @@ function renderRoute(r: RoutePricing): string {
   }
   const money = (n: number) => `${tomanFormat.format(n)} تومان`;
   if (r.routePrice !== null) rows.push(["قیمت روش", money(r.routePrice)]);
-  if (r.sideCosts?.fixed) rows.push(["هزینه‌ی ثابت جانبی", money(r.sideCosts.fixed)]);
-  if (r.sideCosts?.riskReserve) rows.push(["ذخیره‌ی ریسک", money(r.sideCosts.riskReserve)]);
+  const sale = r.sale;
+  if (sale) {
+    rows.push(["هزینه‌ی ثابت جانبی", money(sale.sideCosts.fixed)]);
+    rows.push(["ذخیره‌ی ریسک", money(sale.sideCosts.riskReserve)]);
+    rows.push(["قیمت تمام‌شده", money(sale.landedCost)]);
+  }
   rows.push(["سود", renderMargin(r)]);
-  if (r.roundingGain) rows.push(["رُند کردن", `+${money(r.roundingGain)}`]);
+  if (sale?.roundingGain) rows.push(["رُند کردن", `+${money(sale.roundingGain)}`]);
 
-  const hero =
-    r.salePrice === null
-      ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
-      : `<div class="hero"><span>قیمت فروش</span><strong>${money(r.salePrice)}</strong></div>
-  <p class="sub">قیمت تمام‌شده <b>${money(r.landedCost!)}</b> · سود <b>${money(r.profit!)}</b> · حاشیه‌ی سود واقعی <b>${percentFormat.format(Math.round(r.realMarginPercent! * 10) / 10)}٪</b></p>`;
+  const hero = !sale
+    ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
+    : `<div class="hero"><span>قیمت فروش</span><strong>${money(sale.salePrice)}</strong></div>
+  <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${percentFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b></p>`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}

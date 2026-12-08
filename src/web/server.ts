@@ -67,7 +67,7 @@ createServer(async (req, res) => {
           studio.updateSettings({
             fixedSideCostToman: form.get("fixedSideCostToman") ?? "",
             riskReservePercent: form.get("riskReservePercent") ?? "",
-            ...(rounding === "490-990" || rounding === "990" ? { saleRounding: rounding } : {}),
+            ...(rounding === null ? {} : { saleRounding: rounding }),
           });
         } else {
           studio.setCategoryMargin(form.get("categoryId") ?? "", {
@@ -77,7 +77,7 @@ createServer(async (req, res) => {
         }
       } catch (e) {
         if (!(e instanceof UserError)) throw e;
-        return sendPage(res, { ...baseState(), settingsMessage: e.message });
+        return sendPage(res, { ...baseState(), settingsMessage: { ok: false, text: e.message } });
       }
       res.writeHead(303, { location: "/?saved=1#settings" }).end();
       return;
@@ -93,7 +93,7 @@ createServer(async (req, res) => {
     if (url.pathname !== "/") return notFound(res);
 
     const state: PageState = baseState();
-    if (url.searchParams.get("saved")) state.settingsMessage = "✓ ثبت شد.";
+    if (url.searchParams.get("saved")) state.settingsMessage = { ok: true, text: "✓ ثبت شد." };
 
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));

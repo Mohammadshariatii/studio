@@ -1,8 +1,8 @@
-import type { Margin, RouteRate, SaleRounding, StudioStore } from "./model.ts";
+import { isSaleRounding, type Margin, type RouteRate, type StudioStore } from "./model.ts";
 import { toMinorUnits } from "./numbers.ts";
 import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
-import { percentOf, roundUpSalePrice } from "./pricing.ts";
+import { priceSale } from "./pricing.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -25,7 +25,8 @@ export interface PriceInput {
 export interface SettingsInput {
   fixedSideCostToman?: string;
   riskReservePercent?: string;
-  saleRounding?: SaleRounding;
+  /** «490-990» یا «990»؛ هر مقدار دیگر خطای کاربر است. */
+  saleRounding?: string;
 }
 
 const blank = (s: string | undefined): s is undefined => !s?.trim();
@@ -47,21 +48,26 @@ export interface RoutePricing {
   routePrice: number | null;
   /** دسته‌ی استعلامی که کرایه‌اش هنوز وارد نشده. */
   awaitingShippingQuote: boolean;
-  /** هزینه‌ی ثابت جانبی و ذخیره‌ی ریسک؛ تا قیمت روش معلوم نیست null. */
-  sideCosts: { fixed: number; riskReserve: number } | null;
-  /** قیمت تمام‌شده = قیمت روش + هزینه‌های جانبی. */
-  landedCost: number | null;
-  /** قیمت فروش تک‌فروشی، رُندشده رو به بالا طبق الگوی تنظیمات. */
-  salePrice: number | null;
-  /** سود = قیمت فروش − قیمت تمام‌شده. */
-  profit: number | null;
-  /** حاشیه‌ی سود واقعی = سود ÷ قیمت فروش، به درصد. */
-  realMarginPercent: number | null;
-  /** مبلغی که رُند کردن قیمت فروش به سود اضافه کرده. */
-  roundingGain: number | null;
+  /** قیمت تمام‌شده و قیمت فروش؛ تا قیمت روش معلوم نیست (کرایه‌ی استعلامی) null. */
+  sale: SalePricing | null;
   /** حاشیه‌ی سودی که به کار رفت، و اینکه پیش‌فرض دسته بود یا مخصوص همین کالا. */
   margin: Margin & { isCategoryDefault: boolean };
   warnings: PricingWarning[];
+}
+
+export interface SalePricing {
+  /** هزینه‌ی ثابت جانبی و ذخیره‌ی ریسک (درصدی از قیمت روش). */
+  sideCosts: { fixed: number; riskReserve: number };
+  /** قیمت تمام‌شده = قیمت روش + هزینه‌های جانبی. */
+  landedCost: number;
+  /** قیمت فروش تک‌فروشی، رُندشده رو به بالا طبق الگوی تنظیمات. */
+  salePrice: number;
+  /** سود = قیمت فروش − قیمت تمام‌شده. */
+  profit: number;
+  /** حاشیه‌ی سود واقعی = سود ÷ قیمت فروش، به درصد. */
+  realMarginPercent: number;
+  /** مبلغی که رُند کردن قیمت فروش به سود اضافه کرده. */
+  roundingGain: number;
 }
 
 /** هشدار ساخت‌یافته‌ی قیمت‌گذاری، با شدت و متن فارسی آماده‌ی نمایش. */
@@ -95,7 +101,7 @@ export function createStudio({ store, clock }: StudioDeps) {
 
     updateSettings(input: SettingsInput) {
       const current = store.getSettings();
-      if (input.saleRounding && !["490-990", "990"].includes(input.saleRounding)) {
+      if (input.saleRounding !== undefined && !isSaleRounding(input.saleRounding)) {
         throw new UserError(`الگوی رُند کردن ناشناخته: ${input.saleRounding}`);
       }
       store.saveSettings({
@@ -105,7 +111,7 @@ export function createStudio({ store, clock }: StudioDeps) {
         riskReserveBp: blank(input.riskReservePercent)
           ? current.riskReserveBp
           : toMinorUnits(input.riskReservePercent, 2),
-        saleRounding: input.saleRounding ?? current.saleRounding,
+        saleRounding: isSaleRounding(input.saleRounding) ? input.saleRounding : current.saleRounding,
       });
     },
 
@@ -199,12 +205,7 @@ export function createStudio({ store, clock }: StudioDeps) {
               shippingFee: null,
               routePrice: null,
               awaitingShippingQuote: true,
-              sideCosts: null,
-              landedCost: null,
-              salePrice: null,
-              profit: null,
-              realMarginPercent: null,
-              roundingGain: null,
+              sale: null,
             };
           }
           let shippingMilli: number;
@@ -216,26 +217,12 @@ export function createStudio({ store, clock }: StudioDeps) {
           }
           const step = route.roundDownTo * MILLI;
           const routePrice = toWholeToman(Math.floor((goodsMilli + shippingMilli) / step) * step);
-          const sideCosts = {
-            fixed: settings.fixedSideCostToman,
-            riskReserve: percentOf(routePrice, settings.riskReserveBp),
-          };
-          const landedCost = routePrice + sideCosts.fixed + sideCosts.riskReserve;
-          const beforeRounding = landedCost + percentOf(landedCost, margin.percentBp) + margin.fixedToman;
-          const salePrice = roundUpSalePrice(beforeRounding, settings.saleRounding);
-          const profit = salePrice - landedCost;
-
           return {
             ...base,
             shippingFee: toWholeToman(shippingMilli),
             routePrice,
             awaitingShippingQuote: false,
-            sideCosts,
-            landedCost,
-            salePrice,
-            profit,
-            realMarginPercent: (profit / salePrice) * 100,
-            roundingGain: salePrice - beforeRounding,
+            sale: priceSale(routePrice, margin, settings),
           };
         });
       return { routes };

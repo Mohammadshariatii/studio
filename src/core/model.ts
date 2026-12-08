@@ -25,7 +25,10 @@ export interface Margin {
 }
 
 /** الگوی رُند کردن قیمت فروش رو به بالا. */
-export type SaleRounding = "490-990" | "990";
+export const SALE_ROUNDINGS = ["490-990", "990"] as const;
+export type SaleRounding = (typeof SALE_ROUNDINGS)[number];
+export const isSaleRounding = (v: unknown): v is SaleRounding =>
+  SALE_ROUNDINGS.includes(v as SaleRounding);
 
 /** تنظیمات کلی قیمت‌گذاری. */
 export interface PricingSettings {

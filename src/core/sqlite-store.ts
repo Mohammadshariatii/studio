@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { isSaleRounding } from "./model.ts";
 import type {
   Category,
   PricingSettings,
@@ -52,16 +53,25 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
       return {
         fixedSideCostToman: Number(get("fixed_side_cost_toman") ?? seedSettings.fixedSideCostToman),
         riskReserveBp: Number(get("risk_reserve_bp") ?? seedSettings.riskReserveBp),
-        saleRounding: (get("sale_rounding") as SaleRounding | undefined) ?? seedSettings.saleRounding,
+        saleRounding: isSaleRounding(get("sale_rounding"))
+          ? (get("sale_rounding") as SaleRounding)
+          : seedSettings.saleRounding,
       };
     },
     saveSettings(s) {
       const put = db.prepare(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       );
-      put.run("fixed_side_cost_toman", String(s.fixedSideCostToman));
-      put.run("risk_reserve_bp", String(s.riskReserveBp));
-      put.run("sale_rounding", s.saleRounding);
+      db.exec("BEGIN");
+      try {
+        put.run("fixed_side_cost_toman", String(s.fixedSideCostToman));
+        put.run("risk_reserve_bp", String(s.riskReserveBp));
+        put.run("sale_rounding", s.saleRounding);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
     },
     saveCategoryMargin(categoryId, margin) {
       db.prepare("UPDATE categories SET margin_bp = ?, margin_fixed_toman = ? WHERE id = ?").run(
@@ -161,6 +171,13 @@ function migrateToV5(db: DatabaseSync) {
       db.exec("ALTER TABLE categories ADD COLUMN margin_fixed_toman INTEGER NOT NULL DEFAULT 0");
     }
     db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    if (!columns.includes("margin_bp")) {
+      // سود پیش‌فرض از داده‌ی اولیه، تا SQLite و حافظه‌ی موقت یکی باشند.
+      const setMargin = db.prepare(
+        "UPDATE categories SET margin_bp = ?, margin_fixed_toman = ? WHERE id = ?",
+      );
+      for (const c of seedCategories) setMargin.run(c.margin.percentBp, c.margin.fixedToman, c.id);
+    }
     db.exec("PRAGMA user_version = 5");
     db.exec("COMMIT");
   } catch (e) {

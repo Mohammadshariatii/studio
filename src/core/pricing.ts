@@ -1,6 +1,7 @@
 // قاعده‌های قیمت فروش. همه‌ی مبالغ تومان و عدد صحیح‌اند.
 
-import type { SaleRounding } from "./model.ts";
+import type { Margin, PricingSettings, SaleRounding } from "./model.ts";
+import type { SalePricing } from "./studio.ts";
 
 /** درصدی (به صدم درصد) از یک مبلغ، رو به بالا به تومان، تا سود هیچ‌وقت کمتر از درصد نشود. */
 export function percentOf(toman: number, bp: number): number {
@@ -23,4 +24,24 @@ export function roundUpSalePrice(toman: number, pattern: SaleRounding): number {
     }
   }
   throw new Error("unreachable");
+}
+
+/** از قیمت روش تا قیمت فروش: هزینه‌های جانبی، سود، و رُند کردن رو به بالا. */
+export function priceSale(routePrice: number, margin: Margin, settings: PricingSettings): SalePricing {
+  const sideCosts = {
+    fixed: settings.fixedSideCostToman,
+    riskReserve: percentOf(routePrice, settings.riskReserveBp),
+  };
+  const landedCost = routePrice + sideCosts.fixed + sideCosts.riskReserve;
+  const beforeRounding = landedCost + percentOf(landedCost, margin.percentBp) + margin.fixedToman;
+  const salePrice = roundUpSalePrice(beforeRounding, settings.saleRounding);
+  const profit = salePrice - landedCost;
+  return {
+    sideCosts,
+    landedCost,
+    salePrice,
+    profit,
+    realMarginPercent: (profit / salePrice) * 100,
+    roundingGain: salePrice - beforeRounding,
+  };
 }
