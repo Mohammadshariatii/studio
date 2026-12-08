@@ -27,7 +27,14 @@ const FONTS = new Set(["Vazirmatn-Regular.woff2", "Vazirmatn-Bold.woff2"]);
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 4173);
 
-const emptyValues: FormValues = { link: "", sourcePrice: "", categoryId: "shoes", weightKg: "" };
+const emptyValues: FormValues = {
+  link: "",
+  sourcePrice: "",
+  categoryId: "shoes",
+  weightKg: "",
+  marginPercent: "",
+  marginFixedToman: "",
+};
 
 createServer(async (req, res) => {
   try {
@@ -52,6 +59,30 @@ createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && (url.pathname === "/settings" || url.pathname === "/category-margin")) {
+      const form = new URLSearchParams(await readBody(req));
+      try {
+        if (url.pathname === "/settings") {
+          const rounding = form.get("saleRounding");
+          studio.updateSettings({
+            fixedSideCostToman: form.get("fixedSideCostToman") ?? "",
+            riskReservePercent: form.get("riskReservePercent") ?? "",
+            ...(rounding === "490-990" || rounding === "990" ? { saleRounding: rounding } : {}),
+          });
+        } else {
+          studio.setCategoryMargin(form.get("categoryId") ?? "", {
+            percent: form.get("percent") ?? "",
+            fixedToman: form.get("fixedToman") ?? "",
+          });
+        }
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, { ...baseState(), settingsMessage: e.message });
+      }
+      res.writeHead(303, { location: "/?saved=1#settings" }).end();
+      return;
+    }
+
     if (req.method === "POST" && url.pathname === "/results") {
       const values = readPriceForm(await readBody(req));
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -62,6 +93,7 @@ createServer(async (req, res) => {
     if (url.pathname !== "/") return notFound(res);
 
     const state: PageState = baseState();
+    if (url.searchParams.get("saved")) state.settingsMessage = "✓ ثبت شد.";
 
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));
@@ -87,6 +119,8 @@ function readPriceForm(body: string): FormValues {
     sourcePrice: form.get("sourcePrice") ?? "",
     categoryId: form.get("categoryId") ?? "",
     weightKg: form.get("weightKg") ?? "",
+    marginPercent: form.get("marginPercent") ?? "",
+    marginFixedToman: form.get("marginFixedToman") ?? "",
   };
 }
 
@@ -103,6 +137,7 @@ function priceForm(values: FormValues): Pick<PageState, "routes" | "error"> {
 function baseState(): PageState {
   return {
     categories: studio.listCategories(),
+    settings: studio.getSettings(),
     rates: studio
       .routeRateStatus()
       .map((s) => ({ ...s, history: studio.routeRateHistory(s.routeId) })),

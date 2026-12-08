@@ -1,7 +1,11 @@
-import type { Category, RouteRate } from "../core/model.ts";
+import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import type { PriceInput, RoutePricing, RouteRateStatus } from "../core/studio.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
+const percentFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
+const bpToPercent = (bp: number) => percentFormat.format(bp / 100);
+/** مقدار خام فیلد فرم (ارقام انگلیسی)، تا دوباره خوانده شود. */
+const bpToInput = (bp: number) => String(bp / 100);
 const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
   timeZone: "Asia/Tehran",
   day: "numeric",
@@ -33,6 +37,8 @@ export interface RateStatusView extends RouteRateStatus {
 
 export interface PageState {
   categories: Category[];
+  settings: PricingSettings;
+  settingsMessage?: string;
   rates: RateStatusView[];
   rateError?: string;
   values: FormValues;
@@ -88,6 +94,17 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .row:last-child { border-bottom: 0; }
 .row span:first-child { color: var(--muted); }
+.hero { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 4px 0 2px; }
+.hero strong { font-size: 1.6rem; color: var(--accent); }
+.sub { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
+.sub b { color: var(--text); }
+.inline-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; padding: 0; border: 0; background: none; margin: 8px 0 0; }
+.inline-form label { margin: 0 0 4px; }
+.inline-form button { margin: 0; width: auto; padding: 10px 18px; }
+.radio { display: flex; gap: 16px; margin: 4px 0; color: var(--text); }
+.radio label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 1rem; }
+.radio input { width: auto; }
+.ok { color: var(--accent); font-weight: 700; }
 .total { font-weight: 700; font-size: 1.15rem; }
 .total span:last-child { color: var(--accent); }
 .error { color: var(--bad); font-weight: 700; }
@@ -117,6 +134,14 @@ ${renderRateBanner(state)}
   <label for="weightKg">وزن (کیلو، اختیاری)</label>
   <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
 
+  <details${v.marginPercent || v.marginFixedToman ? " open" : ""}>
+    <summary>سود همین کالا (خالی = پیش‌فرض دسته)</summary>
+    <label for="marginPercent">درصد سود روی قیمت تمام‌شده</label>
+    <input id="marginPercent" name="marginPercent" inputmode="decimal" value="${escapeHtml(v.marginPercent)}" placeholder="مثلاً ۲۵">
+    <label for="marginFixedToman">سود ثابت (تومان)</label>
+    <input id="marginFixedToman" name="marginFixedToman" inputmode="numeric" value="${escapeHtml(v.marginFixedToman)}" placeholder="مثلاً ۲۰۰٬۰۰۰">
+  </details>
+
   <label for="link">لینک کالا (برای مرجع)</label>
   <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
 
@@ -125,6 +150,7 @@ ${renderRateBanner(state)}
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 </div>
 <div id="rates">${state.rates.map(renderRateStatus).join("")}</div>
+${renderSettings(state)}
 </main>
 <script>${quickModeScript}</script>
 </body>
@@ -205,6 +231,49 @@ function renderRateStatus(s: RateStatusView): string {
 </section>`;
 }
 
+function renderSettings(state: PageState): string {
+  const s = state.settings;
+  const checked = (v: string) => (s.saleRounding === v ? " checked" : "");
+  const categoryRows = state.categories
+    .map(
+      (c) => `<form class="inline-form" method="post" action="/category-margin">
+      <input type="hidden" name="categoryId" value="${escapeHtml(c.id)}">
+      <div><label>${escapeHtml(c.name)}: درصد</label><input name="percent" inputmode="decimal" value="${bpToInput(c.margin.percentBp)}"></div>
+      <div><label>سود ثابت (تومان)</label><input name="fixedToman" inputmode="numeric" value="${c.margin.fixedToman}"></div>
+      <button type="submit">ثبت</button>
+    </form>`,
+    )
+    .join("");
+  return `<section class="card" id="settings">
+  <h2>تنظیمات قیمت‌گذاری</h2>
+  ${state.settingsMessage ? `<p class="${state.settingsMessage.startsWith("✓") ? "ok" : "error"}">${escapeHtml(state.settingsMessage)}</p>` : ""}
+  <form method="post" action="/settings" style="padding:0;border:0;background:none;margin:0">
+    <label for="fixedSideCostToman">هزینه‌ی ثابت جانبی هر کالا (تومان)</label>
+    <input id="fixedSideCostToman" name="fixedSideCostToman" inputmode="numeric" value="${s.fixedSideCostToman}">
+    <div class="hint">مثل بسته‌بندی. به قیمت تمام‌شده اضافه می‌شود.</div>
+    <label for="riskReservePercent">ذخیره‌ی ریسک (درصد از قیمت روش)</label>
+    <input id="riskReservePercent" name="riskReservePercent" inputmode="decimal" value="${bpToInput(s.riskReserveBp)}">
+    <div class="hint">برای خرابی، مرجوعی‌نشدنی و اشتباه سایز.</div>
+    <label>رُند کردن قیمت فروش (رو به بالا)</label>
+    <div class="radio">
+      <label><input type="radio" name="saleRounding" value="490-990"${checked("490-990")}> x,490,000 یا x,990,000</label>
+      <label><input type="radio" name="saleRounding" value="990"${checked("990")}> فقط x,990,000</label>
+    </div>
+    <button type="submit">ثبت تنظیمات</button>
+  </form>
+  <details>
+    <summary>سود پیش‌فرض هر دسته (درصد روی قیمت تمام‌شده + مبلغ ثابت)</summary>
+    ${categoryRows}
+  </details>
+</section>`;
+}
+
+function renderMargin(r: RoutePricing): string {
+  const parts = [`${bpToPercent(r.margin.percentBp)}٪`];
+  if (r.margin.fixedToman) parts.push(`${tomanFormat.format(r.margin.fixedToman)} تومان`);
+  return `${parts.join(" + ")} ${r.margin.isCategoryDefault ? "(پیش‌فرض دسته)" : "(مخصوص همین کالا)"}`;
+}
+
 function renderRoute(r: RoutePricing): string {
   const rows: [string, string][] = [
     [
@@ -218,11 +287,24 @@ function renderRoute(r: RoutePricing): string {
   } else {
     rows.push(["کرایه", `${tomanFormat.format(r.shippingFee!)} تومان`]);
   }
-  const total = r.routePrice === null ? "—" : `${tomanFormat.format(r.routePrice)} تومان`;
+  const money = (n: number) => `${tomanFormat.format(n)} تومان`;
+  if (r.routePrice !== null) rows.push(["قیمت روش", money(r.routePrice)]);
+  if (r.sideCosts?.fixed) rows.push(["هزینه‌ی ثابت جانبی", money(r.sideCosts.fixed)]);
+  if (r.sideCosts?.riskReserve) rows.push(["ذخیره‌ی ریسک", money(r.sideCosts.riskReserve)]);
+  rows.push(["سود", renderMargin(r)]);
+  if (r.roundingGain) rows.push(["رُند کردن", `+${money(r.roundingGain)}`]);
+
+  const hero =
+    r.salePrice === null
+      ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
+      : `<div class="hero"><span>قیمت فروش</span><strong>${money(r.salePrice)}</strong></div>
+  <p class="sub">قیمت تمام‌شده <b>${money(r.landedCost!)}</b> · سود <b>${money(r.profit!)}</b> · حاشیه‌ی سود واقعی <b>${percentFormat.format(Math.round(r.realMarginPercent! * 10) / 10)}٪</b></p>`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
+  ${hero}
+  <details><summary>ریز قیمت</summary>
   ${rows.map(([k, val]) => `<div class="row"><span>${k}</span><span>${val}</span></div>`).join("")}
-  <div class="row total"><span>قیمت روش</span><span>${total}</span></div>
+  </details>
 </section>`;
 }

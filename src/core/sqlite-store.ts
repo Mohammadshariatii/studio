@@ -1,6 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
-import type { Category, PurchaseRoute, RouteRate, ShippingTariff, StudioStore } from "./model.ts";
-import { seedCategories, seedRouteRates, seedRoutes } from "./seed.ts";
+import type {
+  Category,
+  PricingSettings,
+  PurchaseRoute,
+  RouteRate,
+  SaleRounding,
+  ShippingTariff,
+  StudioStore,
+} from "./model.ts";
+import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
 
 const SCHEMA_V1 = `
 CREATE TABLE categories (
@@ -38,9 +46,35 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
   migrate(db);
 
   return {
+    getSettings(): PricingSettings {
+      const rows = db.prepare("SELECT key, value FROM settings").all();
+      const get = (key: string) => rows.find((r) => r.key === key)?.value;
+      return {
+        fixedSideCostToman: Number(get("fixed_side_cost_toman") ?? seedSettings.fixedSideCostToman),
+        riskReserveBp: Number(get("risk_reserve_bp") ?? seedSettings.riskReserveBp),
+        saleRounding: (get("sale_rounding") as SaleRounding | undefined) ?? seedSettings.saleRounding,
+      };
+    },
+    saveSettings(s) {
+      const put = db.prepare(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      );
+      put.run("fixed_side_cost_toman", String(s.fixedSideCostToman));
+      put.run("risk_reserve_bp", String(s.riskReserveBp));
+      put.run("sale_rounding", s.saleRounding);
+    },
+    saveCategoryMargin(categoryId, margin) {
+      db.prepare("UPDATE categories SET margin_bp = ?, margin_fixed_toman = ? WHERE id = ?").run(
+        margin.percentBp,
+        margin.fixedToman,
+        categoryId,
+      );
+    },
     listCategories(): Category[] {
       return db
-        .prepare("SELECT id, name, default_weight_grams FROM categories ORDER BY sort")
+        .prepare(
+          "SELECT id, name, default_weight_grams, margin_bp, margin_fixed_toman FROM categories ORDER BY sort",
+        )
         .all()
         .map((r) => ({
           id: String(r.id),
@@ -48,6 +82,7 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
           ...(r.default_weight_grams == null
             ? {}
             : { defaultWeightGrams: Number(r.default_weight_grams) }),
+          margin: { percentBp: Number(r.margin_bp), fixedToman: Number(r.margin_fixed_toman) },
         }));
     },
     listRoutes(): PurchaseRoute[] {
@@ -110,6 +145,28 @@ function migrate(db: DatabaseSync) {
   migrateToV2(db);
   migrateToV3(db);
   migrateToV4(db);
+  migrateToV5(db);
+}
+
+/** نسخه‌ی ۵: حاشیه‌ی سود پیش‌فرض هر دسته (موقتاً ۲۰٪) و جدول تنظیمات. */
+function migrateToV5(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 5) return;
+  const columns = db.prepare("PRAGMA table_info(categories)").all().map((c) => c.name);
+  db.exec("BEGIN");
+  try {
+    if (!columns.includes("margin_bp")) {
+      db.exec("ALTER TABLE categories ADD COLUMN margin_bp INTEGER NOT NULL DEFAULT 2000");
+    }
+    if (!columns.includes("margin_fixed_toman")) {
+      db.exec("ALTER TABLE categories ADD COLUMN margin_fixed_toman INTEGER NOT NULL DEFAULT 0");
+    }
+    db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    db.exec("PRAGMA user_version = 5");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /** نسخه‌ی ۴: وزن پیش‌فرض بوت از تخمین اولیه‌ی ۱.۵ کیلو به ۱ کیلو؛ اگر کاربر عوضش کرده، دست نمی‌خورد. */

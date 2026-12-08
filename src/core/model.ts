@@ -11,6 +11,29 @@ export interface Category {
   name: string;
   /** وزن پیش‌فرض به گرم؛ برای دسته‌های دانه‌ای و استعلامی ممکن است نباشد. */
   defaultWeightGrams?: number;
+  /** حاشیه‌ی سود پیش‌فرض دسته. */
+  margin: Margin;
+}
+
+/**
+ * حاشیه‌ی سود: درصدی روی قیمت تمام‌شده (درصد افزوده، markup) به‌اضافه‌ی مبلغ ثابت.
+ * درصد به «صدم درصد» نگه داشته می‌شود تا عدد صحیح بماند: ۲۰٪ = ۲۰۰۰.
+ */
+export interface Margin {
+  percentBp: number;
+  fixedToman: number;
+}
+
+/** الگوی رُند کردن قیمت فروش رو به بالا. */
+export type SaleRounding = "490-990" | "990";
+
+/** تنظیمات کلی قیمت‌گذاری. */
+export interface PricingSettings {
+  /** هزینه‌ی ثابت جانبی هر کالا (مثلاً بسته‌بندی)، تومان. */
+  fixedSideCostToman: number;
+  /** ذخیره‌ی ریسک، صدم درصد روی قیمت روش. */
+  riskReserveBp: number;
+  saleRounding: SaleRounding;
 }
 
 export interface PurchaseRoute {
@@ -33,6 +56,9 @@ export interface RouteRate {
 
 /** ذخیره‌سازی هسته؛ در اجرا SQLite و در تست حافظه‌ی موقت. */
 export interface StudioStore {
+  getSettings(): PricingSettings;
+  saveSettings(settings: PricingSettings): void;
+  saveCategoryMargin(categoryId: string, margin: Margin): void;
   listRoutes(): PurchaseRoute[];
   listCategories(): Category[];
   /** آخرین نرخ روش در تاریخ داده‌شده یا پیش از آن. */
