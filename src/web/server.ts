@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createStudio } from "../core/studio.ts";
 import { createSqliteStore } from "../core/sqlite-store.ts";
 import { InvalidNumberError } from "../core/numbers.ts";
-import { renderPage, type PageState } from "./page.ts";
+import { renderPage, type FormValues, type PageState } from "./page.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const dataDir = process.env.STUDIO_DATA_DIR ?? join(root, "data");
@@ -27,7 +27,7 @@ const FONTS = new Set(["Vazirmatn-Regular.woff2", "Vazirmatn-Bold.woff2"]);
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 4173);
 
-const emptyValues = { link: "", sourcePrice: "", category: "shoes", weightKg: "" };
+const emptyValues: FormValues = { link: "", sourcePrice: "", categoryId: "shoes", weightKg: "" };
 
 createServer(async (req, res) => {
   try {
@@ -49,7 +49,7 @@ createServer(async (req, res) => {
       state.values = {
         link: form.get("link") ?? "",
         sourcePrice: form.get("sourcePrice") ?? "",
-        category: form.get("category") ?? "",
+        categoryId: form.get("categoryId") ?? "",
         weightKg: form.get("weightKg") ?? "",
       };
       try {

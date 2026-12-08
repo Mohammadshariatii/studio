@@ -1,7 +1,7 @@
 import type { Category } from "../core/model.ts";
-import type { RoutePricing } from "../core/studio.ts";
+import type { PriceInput, RoutePricing } from "../core/studio.ts";
 
-const toman = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
+const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
   timeZone: "Asia/Tehran",
   day: "numeric",
@@ -16,9 +16,14 @@ export function escapeHtml(s: string): string {
   );
 }
 
+/** مقدارهای فرم قیمت‌گذاری، همان‌طور که کاربر تایپ کرده. */
+export interface FormValues extends Required<PriceInput> {
+  link: string;
+}
+
 export interface PageState {
   categories: Category[];
-  values: { link: string; sourcePrice: string; category: string; weightKg: string };
+  values: FormValues;
   routes?: RoutePricing[];
   error?: string;
 }
@@ -28,9 +33,9 @@ export function renderPage(state: PageState): string {
   const options = state.categories
     .map((c) => {
       const weight = c.defaultWeightGrams
-        ? ` (پیش‌فرض ${toman.format(c.defaultWeightGrams / 1000)} کیلو)`
+        ? ` (پیش‌فرض ${tomanFormat.format(c.defaultWeightGrams / 1000)} کیلو)`
         : "";
-      const selected = c.id === v.category ? " selected" : "";
+      const selected = c.id === v.categoryId ? " selected" : "";
       return `<option value="${escapeHtml(c.id)}"${selected}>${escapeHtml(c.name + weight)}</option>`;
     })
     .join("");
@@ -80,8 +85,8 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
   <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required value="${escapeHtml(v.sourcePrice)}" placeholder="۱٬۹۸۹٫۰۶">
   <div class="hint">پایین‌ترین قیمت سبد خرید را بنویس، با تخفیف سبد و قیمت Trendyol Plus؛ نه قیمت برچسب.</div>
 
-  <label for="category">دسته</label>
-  <select id="category" name="category">${options}</select>
+  <label for="categoryId">دسته</label>
+  <select id="categoryId" name="categoryId">${options}</select>
 
   <label for="weightKg">وزن (کیلو، اختیاری)</label>
   <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
@@ -99,19 +104,19 @@ function renderRoute(r: RoutePricing): string {
   const rows: [string, string][] = [
     [
       "نرخ روش",
-      `${toman.format(r.rate.toman)} تومان (${persianDate.format(new Date(r.rate.date + "T12:00:00Z"))})`,
+      `${tomanFormat.format(r.routeRate.toman)} تومان (${persianDate.format(new Date(r.routeRate.date + "T12:00:00Z"))})`,
     ],
-    ["مبلغ کالا", `${toman.format(r.goodsToman)} تومان`],
+    ["مبلغ کالا", `${tomanFormat.format(r.goodsToman)} تومان`],
   ];
   if (r.awaitingShippingQuote) {
     rows.push(["کرایه", `<span class="wait">منتظر استعلام کرایه</span>`]);
   } else {
-    rows.push(["کرایه", `${toman.format(r.shipping!)} تومان`]);
+    rows.push(["کرایه", `${tomanFormat.format(r.shippingFee!)} تومان`]);
   }
-  const total = r.routePrice === null ? "—" : `${toman.format(r.routePrice)} تومان`;
+  const total = r.routePrice === null ? "—" : `${tomanFormat.format(r.routePrice)} تومان`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${rows.map(([k, val]) => `<div class="row"><span>${k}</span><span>${val}</span></div>`).join("")}
-  <div class="row total"><span>قیمت تمام‌شده</span><span>${total}</span></div>
+  <div class="row total"><span>قیمت روش</span><span>${total}</span></div>
 </section>`;
 }
