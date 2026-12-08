@@ -1,6 +1,7 @@
 // کلیک روی دکمه‌ی افزونه: صفحه‌ی Trendyol خوانده می‌شود و استودیو با مقدارهای پرشده باز می‌شود.
 // فقط با activeTab کار می‌کند؛ یعنی افزونه فقط وقتی تو کلیک کنی، همان یک صفحه را می‌خواند.
 
+// اگر استودیو را با PORT دیگری روشن می‌کنی، این آدرس را هم عوض کن.
 const STUDIO = "http://localhost:4173/";
 const fa = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
 
@@ -20,13 +21,14 @@ chrome.action.onClicked.addListener(async (tab) => {
             document.body.innerText,
           ),
       });
+      if (!result) throw new Error("نتیجه‌ای برنگشت");
       for (const k of ["sourcePrice", "categoryId", "weightKg", "volumeMl"]) {
         if (result[k]) params.set(k, result[k]);
       }
-      if (result.discounted) params.set("discounted", "on");
       note = describe(result);
     } catch (e) {
-      note = `خواندن صفحه نشد (${e.message}). قیمت را دستی وارد کن.`;
+      console.error(e);
+      note = "خواندن این صفحه نشد. قیمت و دسته را دستی وارد کن، و اگر تکرار شد صفحه را با Cmd+S ذخیره کن.";
     }
   }
   params.set("note", note);
@@ -38,9 +40,11 @@ function describe(r) {
   const name = [r.brand, r.title].filter(Boolean).join(" · ");
   if (name) parts.push(name);
   parts.push(r.sourcePrice ? `قیمت ${fa.format(Number(r.sourcePrice))} لیر` : "قیمت خوانده نشد؛ دستی وارد کن");
+  if (r.originalPrice) {
+    parts.push(`قیمت قبل از تخفیف ${fa.format(Number(r.originalPrice))} لیر (اگر واقعاً آف است، تیک «تخفیف خورده» را بزن)`);
+  }
   if (r.volumeMl) parts.push(`حجم ${fa.format(Number(r.volumeMl))} میل`);
   if (r.weightKg) parts.push(`وزن ${fa.format(Number(r.weightKg))} کیلو`);
-  if (r.discounted) parts.push("تخفیف خورده");
   if (r.categoryPath.length) parts.push(`مسیر دسته: ${r.categoryPath.join(" / ")}`);
   if (!r.categoryId) parts.push("دسته حدس زده نشد؛ خودت انتخاب کن");
   return `از Trendyol: ${parts.join("، ")}. قیمت را با قیمت سبد صفحه چک کن.`;

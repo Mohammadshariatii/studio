@@ -138,7 +138,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
   <div class="hint">پایین‌ترین قیمت سبد خرید را بنویس، با تخفیف سبد و قیمت Trendyol Plus؛ نه قیمت برچسب.</div>
 
   <label for="categoryId">دسته</label>
-  <select id="categoryId" name="categoryId">${options}</select>
+  <select id="categoryId" name="categoryId">${v.categoryId ? "" : `<option value="" selected disabled>دسته را انتخاب کن</option>`}${options}</select>
 
   <label for="weightKg">وزن (کیلو، اختیاری)</label>
   <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
@@ -188,7 +188,7 @@ const quickModeScript = `
   const KEY = "studio:lastCategory";
   try {
     const saved = localStorage.getItem(KEY);
-    if (!price.value && !new URLSearchParams(location.search).has("categoryId") && saved && [...category.options].some((o) => o.value === saved)) {
+    if (!price.value && !new URLSearchParams(location.search).has("link") && saved && [...category.options].some((o) => o.value === saved)) {
       category.value = saved;
     }
   } catch {}

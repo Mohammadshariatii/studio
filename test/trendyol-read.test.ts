@@ -10,7 +10,7 @@ interface TrendyolRead {
   categoryPath: string[];
   weightKg?: string;
   volumeMl?: string;
-  discounted: boolean;
+  originalPrice?: string;
 }
 const { readTrendyol } = (
   globalThis as unknown as { StudioTrendyol: { readTrendyol(html: string, text: string): TrendyolRead } }
@@ -26,7 +26,7 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     expect(r.brand).toBe("Chanel");
     expect(r.categoryPath).toContain("Erkek Parfüm");
     expect(r.categoryId).toBe("cologne"); // عطر مردانه در بازار ایران «ادکلن» است
-    expect(r.discounted).toBe(true); // ۸٬۲۰۰ → ۷٬۴۵۰
+    expect(r.originalPrice).toBe("8200"); // فقط نمایش؛ تیک تخفیف را خود کاربر می‌زند
   });
 
   it("قیمت سبد یا Plus در متن صفحه اگر کمتر است، همان قیمت مبدأ است", () => {
@@ -34,9 +34,31 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     expect(readTrendyol(perfumeHtml, text).sourcePrice).toBe("6980.25");
   });
 
+  it("نقطه در قیمت ترکی جداکننده‌ی هزارگان است: «Sepette 7.450 TL» یعنی ۷٬۴۵۰", () => {
+    expect(readTrendyol(perfumeHtml, "Sepette 7.150 TL").sourcePrice).toBe("7150");
+  });
+
+  it("متن تبلیغی «Plus ile 50 TL kazan» قیمت نیست", () => {
+    const text = "Trendyol Plus ile 50 TL kazan\nSepette 50 TL indirim";
+    expect(readTrendyol(perfumeHtml, text).sourcePrice).toBe("7450");
+  });
+
+  it("قیمت سبدی که از نصف قیمت کالا کمتر است، مال کالای دیگری است", () => {
+    expect(readTrendyol(perfumeHtml, "Sepette 1.200 TL").sourcePrice).toBe("7450");
+  });
+
+  it("حجم فقط برای عطر و ادکلن فرستاده می‌شود", () => {
+    const html = `<script type="application/ld+json">{"@type":"Product","name":"Nemlendirici Krem 50 ml","offers":{"price":"600"}}</script><script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[{"name":"Kozmetik"},{"name":"Cilt Bakım"}]}</script>`;
+    const r = readTrendyol(html, "");
+    expect(r.categoryId).toBe("cosmetics");
+    expect(r.volumeMl).toBeUndefined();
+  });
+
   it("وزن «Ağırlık» را به کیلو می‌خواند", () => {
     const html = `<script>window.__PRODUCT_DETAIL_APP_INITIAL_STATE__={"product":{"name":"Bot","attributes":[{"key":{"name":"Ağırlık"},"value":{"name":"850 gr"}}],"price":{"sellingPrice":{"value":3200}}}};</script>`;
     expect(readTrendyol(html, "").weightKg).toBe("0.85");
+    const kg = html.replace("850 gr", "1,2 kg");
+    expect(readTrendyol(kg, "").weightKg).toBe("1.2");
   });
 
   it("حجم را اگر در ویژگی‌ها نیست، از عنوان می‌خواند", () => {
@@ -57,11 +79,20 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     [["Kozmetik", "Makyaj", "Ruj"], "cosmetics"],
     [["Aksesuar", "Saat"], "watch"],
     [["Erkek", "Giyim", "T-shirt"], "tshirt"],
+    [["ERKEK", "GİYİM", "T-SHIRT"], "tshirt"],
+    [["KADIN", "AYAKKABI", "Sneaker"], "shoes"],
+    [["Aksesuar", "Saat Kordonu"], "accessory"],
+    [["Kozmetik", "Parfüm ve Deodorant", "Deodorant"], "cosmetics"],
     [["Kadın", "Giyim", "Jean"], "jeans"],
   ])("حدس دسته از مسیر %j → %s", (path, id) => {
     const items = path.map((name, i) => ({ "@type": "ListItem", position: i + 1, name }));
     const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "BreadcrumbList", itemListElement: items })}</script>`;
     expect(readTrendyol(html, "").categoryId).toBe(id);
+  });
+
+  it("«Montessori» کاپشن نیست", () => {
+    const html = `<script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[{"name":"Oyuncak"},{"name":"Montessori"}]}</script>`;
+    expect(readTrendyol(html, "").categoryId).toBeUndefined();
   });
 
   it("صفحه‌ای که هیچ داده‌ای ندارد، چیزی حدس نمی‌زند", () => {

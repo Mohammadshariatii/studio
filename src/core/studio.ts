@@ -133,8 +133,13 @@ const faDecimal = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
  * ۵۰ میل ≈ ۲۷۵ گرم، ۱۰۰ میل ≈ ۴۰۰ گرم. ورودی به دهم میل است.
  */
 function weightFromVolume(deciMl: number): number {
-  return 150 + Math.round(deciMl / 4);
+  const BOTTLE_AND_BOX_GRAMS = 150;
+  const GRAMS_PER_DECI_ML = 0.25; // ۲٫۵ گرم برای هر میل
+  return BOTTLE_AND_BOX_GRAMS + Math.round(deciMl * GRAMS_PER_DECI_ML);
 }
+
+/** دسته‌هایی که وزنشان از روی حجم حدس زده می‌شود. */
+const LIQUID_CATEGORIES = new Set(["perfume", "cologne"]);
 
 // حساب داخلی به «هزارم تومان» و عدد صحیح است، تا خطای اعشار پیش نیاید.
 const MILLI = 1000;
@@ -224,7 +229,7 @@ export function createStudio({ store, clock }: StudioDeps) {
           : { source: "tier" };
       const weightGrams = !blank(input.weightKg)
         ? toMinorUnits(input.weightKg, 3)
-        : !blank(input.volumeMl)
+        : !blank(input.volumeMl) && LIQUID_CATEGORIES.has(category.id)
           ? weightFromVolume(toMinorUnits(input.volumeMl, 1))
           : category.defaultWeightGrams;
 

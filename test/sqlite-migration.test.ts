@@ -128,4 +128,20 @@ describe("migration پایگاه داده", () => {
     expect(byId("watch").defaultWeightGrams).toBe(300); // کاربر عوضش کرده بود
     expect(store.listRoutes()[0]!.tariffs["perfume"]).toEqual({ kind: "quote", estimateTomanPerKg: 650_000 });
   });
+
+  it("دسته‌ی استعلامی بدون کرایه‌ی تخمینی، قیمت روش و قیمت فروش ندارد و منتظر استعلام است", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec("UPDATE tariffs SET toman = NULL WHERE category_id = 'perfume'");
+    raw.close();
+    const studio = createStudio({
+      store: createSqliteStore(path),
+      clock: () => new Date("2026-12-05T10:00:00+03:30"),
+    });
+    const [r] = studio.priceProduct({ sourcePrice: "1500", categoryId: "perfume" }).routes;
+    expect(r!.awaitingShippingQuote).toBe(true);
+    expect(r!.routePrice).toBeNull();
+    expect(r!.sale).toBeNull();
+  });
 });

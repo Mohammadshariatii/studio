@@ -105,11 +105,15 @@ createServer(async (req, res) => {
       Object.assign(state, priceForm(state.values));
     } else if (req.method === "GET" && url.searchParams.has("link")) {
       // افزونه‌ی Chrome استودیو را با مقدارهای خوانده‌شده از صفحه‌ی Trendyol باز می‌کند.
-      state.values = { ...readPriceForm(url.search.slice(1)) };
-      if (!state.values.categoryId) state.values.categoryId = emptyValues.categoryId;
+      state.values = readPriceForm(url.search.slice(1));
       const note = url.searchParams.get("note");
       if (note) state.note = note;
-      if (state.values.sourcePrice) Object.assign(state, priceForm(state.values));
+      // بدون دسته‌ی حدس‌زده، حساب نمی‌شود تا قیمت اشتباهِ مطمئن‌نما نشان داده نشود.
+      if (state.values.sourcePrice && state.values.categoryId) {
+        Object.assign(state, priceForm(state.values));
+      } else if (!state.values.categoryId) {
+        state.values.categoryId = "";
+      }
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
       return;

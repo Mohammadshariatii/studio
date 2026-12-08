@@ -3,17 +3,22 @@
 // هم در content script افزونه اجرا می‌شود و هم در تست‌ها؛ برای همین روی globalThis گذاشته می‌شود.
 
 (() => {
-  /** «1.989,06» یا «7450» یا 7450 → عدد. */
+  /**
+   * عدد قیمت → عدد. نوشتار ترکی: نقطه جداکننده‌ی هزارگان و ویرگول ممیز است
+   * («1.989,06»، «7.450»). نوشتار داده‌ی ماشینی: «4100.90».
+   */
   function toNumber(raw) {
-    if (typeof raw === "number") return raw;
+    if (typeof raw === "number") return raw > 0 ? raw : undefined;
     if (typeof raw !== "string") return undefined;
     const s = raw.trim();
-    const n = /,\d{1,2}$/.test(s) ? Number(s.replace(/\./g, "").replace(",", ".")) : Number(s.replace(/,/g, ""));
+    const turkish = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s) || /^\d+,\d{1,2}$/.test(s);
+    const n = turkish ? Number(s.replace(/\./g, "").replace(",", ".")) : Number(s);
     return Number.isFinite(n) && n > 0 ? n : undefined;
   }
 
   const asText = (n) => String(Math.round(n * 1000) / 1000);
-  const lower = (s) => s.toLocaleLowerCase("tr");
+  /** حروف کوچک، با i و ı یکی؛ تا «T-SHIRT» و «AYAKKABI» هم جور شوند. */
+  const lower = (s) => s.replace(/İ/g, "i").toLowerCase().replace(/ı/g, "i");
 
   /** شیء JSON که از index شروع می‌شود (با «{»)، با رعایت رشته‌ها. */
   function sliceObject(src, start) {
@@ -78,19 +83,21 @@
   const nameOf = (v) => (typeof v === "string" ? v : v && typeof v.name === "string" ? v.name : undefined);
 
   // ترتیب مهم است: اولین قاعده‌ای که جور شود، دسته است.
+  // متن پیش از مقایسه با lower یکی می‌شود، پس الگوها به‌جای «ı» حرف «i» دارند.
   const CATEGORY_RULES = [
+    [/deodorant|saat kordon|kordon/, (t) => (/deodorant/.test(t) ? "cosmetics" : "accessory")],
     [/parfüm|parfum|\bedp\b|\bedt\b|kolonya/, (t) => (/erkek/.test(t) ? "cologne" : "perfume")],
     [/\bsaat/, "watch"],
-    [/makyaj|\bruj|maskara|fondöten|cilt bakım|kozmetik|\boje/, "cosmetics"],
+    [/makyaj|\bruj|maskara|fondöten|cilt bakim|kozmetik|\boje\b/, "cosmetics"],
     [/şişme|puffer|kaban|palto|parka/, "puffer"],
-    [/\bmont|ceket|yağmurluk|rüzgarlık|blazer/, "jacket"],
-    [/\bbot\b|\bbotu?\b|çizme|bootie/, "boots"],
-    [/ayakkabı|sneaker|loafer/, "shoes"],
-    [/kazak|hırka|triko|süveter/, "knit"],
+    [/\bmont\b|ceket|yağmurluk|rüzgarlik|blazer/, "jacket"],
+    [/\bbotu?\b|çizme|bootie/, "boots"],
+    [/ayakkabi|sneaker|loafer/, "shoes"],
+    [/kazak|hirka|triko|süveter/, "knit"],
     [/\bjean|\bkot\b/, "jeans"],
     [/t-shirt|tişört|tshirt/, "tshirt"],
     [/çanta/, "bag"],
-    [/aksesuar|takı|kolye|küpe|kemer|şapka|gözlük/, "accessory"],
+    [/aksesuar|taki|kolye|küpe|kemer|şapka|gözlük/, "accessory"],
   ];
 
   function guessCategory(path, title) {
@@ -117,10 +124,13 @@
     return m ? Number(m[1].replace(",", ".")) : undefined;
   }
 
-  /** قیمت‌های «Sepette» (سبد) و «Plus» در متن نمایش‌داده‌ی صفحه. */
+  /**
+   * قیمت‌های «Sepette» (سبد) و «Plus'a Özel» در متن نمایش‌داده‌ی صفحه.
+   * فقط وقتی قیمت درست بعد از همین برچسب‌ها آمده؛ «Plus ile 50 TL kazan» قیمت نیست.
+   */
   function basketPrices(text) {
     const out = [];
-    const re = /(sepette|plus)[^\d\n]{0,40}?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*TL/gi;
+    const re = /(sepette|plus['’]a özel)[^\d\n]{0,12}?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*TL\b(?!\s*(?:indirim|kazan))/gi;
     let m;
     while ((m = re.exec(text ?? ""))) {
       const n = toNumber(m[2]);
@@ -175,26 +185,31 @@
       }
     }
 
-    prices.push(...basketPrices(text));
-    const price = prices.length ? Math.min(...prices) : undefined;
+    // قیمت سبد کمتر از نصف قیمت خود کالا، مال کالای دیگری در صفحه است.
+    const pagePrice = prices.length ? Math.min(...prices) : undefined;
+    const basket = basketPrices(text).filter((p) => pagePrice === undefined || p >= pagePrice / 2);
+    const all = [...prices, ...basket];
+    const price = all.length ? Math.min(...all) : undefined;
     const original = originals.length ? Math.max(...originals) : undefined;
 
-    const weightAttr = attributes["ağırlık"];
-    const volumeAttr = attributes["hacim"] ?? attributes["hacim (ml)"];
+    const weightAttr = attributes[lower("Ağırlık")];
+    const volumeAttr = attributes[lower("Hacim")] ?? attributes[lower("Hacim (ml)")];
     const kg = weightAttr ? weightKg(weightAttr) : undefined;
     const ml = volumeMl(volumeAttr) ?? volumeMl(title);
 
-    const result = {
-      categoryPath: path,
-      discounted: price !== undefined && original !== undefined && original > price * 1.03,
-    };
+    const result = { categoryPath: path };
     if (price !== undefined) result.sourcePrice = asText(price);
     if (title) result.title = title;
     if (brand) result.brand = brand;
     const categoryId = guessCategory(path, title);
     if (categoryId) result.categoryId = categoryId;
     if (kg) result.weightKg = asText(kg);
-    if (ml) result.volumeMl = asText(ml);
+    // حجم فقط برای عطر و ادکلن به کار می‌آید (وزن از روی حجم).
+    if (ml && (categoryId === "perfume" || categoryId === "cologne")) result.volumeMl = asText(ml);
+    // تیک «تخفیف خورده» را کاربر می‌زند؛ خط‌خوردگی Trendyol اغلب همیشگی است. فقط برای نمایش.
+    if (price !== undefined && original !== undefined && original > price) {
+      result.originalPrice = asText(original);
+    }
     return result;
   }
 

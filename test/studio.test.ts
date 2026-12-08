@@ -96,6 +96,13 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(small.shippingFee).toBe(178_750); // ۰٫۲۷۵ کیلو
     });
 
+    it("حجم فقط وزن عطر و ادکلن را عوض می‌کند؛ کرم ۵۰ میل همان وزن پیش‌فرض آرایشی است", () => {
+      const r = intermediary(
+        studio().priceProduct({ sourcePrice: "1500", categoryId: "cosmetics", volumeMl: "50" }),
+      );
+      expect(r.shippingFee).toBe(97_500);
+    });
+
     it("وزن نوشته‌شده بر حدس از روی حجم مقدم است", () => {
       const r = intermediary(
         studio().priceProduct({ sourcePrice: "1500", categoryId: "perfume", volumeMl: "100", weightKg: "0.6" }),

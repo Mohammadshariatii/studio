@@ -115,7 +115,7 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         .map((r) => {
           const tariffs: Record<string, ShippingTariff> = {};
           for (const t of tariffRows.filter((t) => t.route_id === r.id)) {
-            tariffs[String(t.category_id)] = toTariff(String(t.kind), t.toman == null ? NaN : Number(t.toman));
+            tariffs[String(t.category_id)] = toTariff(String(t.kind), t.toman == null ? null : Number(t.toman));
           }
           return {
             id: String(r.id),
@@ -173,12 +173,11 @@ function rowToRouteRate(r: Record<string, unknown>): RouteRate {
   return { routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) };
 }
 
-function toTariff(kind: string, toman: number): ShippingTariff {
-  if (kind === "per-kg") return { kind, tomanPerKg: toman };
-  if (kind === "per-item") return { kind, tomanPerItem: toman };
-  return Number.isFinite(toman) && toman > 0
-    ? { kind: "quote", estimateTomanPerKg: toman }
-    : { kind: "quote" };
+/** برای «quote»، toman مبلغ کیلویی کرایه‌ی تخمینی است؛ null یعنی تخمینی ندارد. */
+function toTariff(kind: string, toman: number | null): ShippingTariff {
+  if (kind === "per-kg") return { kind, tomanPerKg: toman ?? 0 };
+  if (kind === "per-item") return { kind, tomanPerItem: toman ?? 0 };
+  return toman === null ? { kind: "quote" } : { kind: "quote", estimateTomanPerKg: toman };
 }
 
 function migrate(db: DatabaseSync) {
