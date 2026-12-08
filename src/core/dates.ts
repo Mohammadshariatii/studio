@@ -11,3 +11,8 @@ const tehranIso = new Intl.DateTimeFormat("en-CA", {
 export function tehranDate(instant: Date): string {
   return tehranIso.format(instant);
 }
+
+/** تعداد روزهای تقویمی بین دو تاریخ YYYY-MM-DD. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+}

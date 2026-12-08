@@ -1,6 +1,6 @@
 import type { RouteRate, StudioStore } from "./model.ts";
-import { toMinorUnits } from "./numbers.ts";
-import { tehranDate } from "./dates.ts";
+import { InvalidNumberError, toMinorUnits } from "./numbers.ts";
+import { daysBetween, tehranDate } from "./dates.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -32,7 +32,11 @@ export interface RoutePricing {
   routePrice: number | null;
   /** دسته‌ی استعلامی که کرایه‌اش هنوز وارد نشده. */
   awaitingShippingQuote: boolean;
+  warnings: Warning[];
 }
+
+/** هشداری که کنار قیمت نمایش داده می‌شود. */
+export type Warning = { kind: "stale-route-rate"; severity: "red"; ageDays: number };
 
 // حساب داخلی به «هزارم تومان» و عدد صحیح است، تا خطای اعشار پیش نیاید.
 const MILLI = 1000;
@@ -41,6 +45,36 @@ const toWholeToman = (milli: number) => Math.floor(milli / MILLI);
 export function createStudio({ store, clock }: StudioDeps) {
   return {
     listCategories: () => store.listCategories(),
+
+    /** آخرین نرخ هر روش فعال و سن آن به روز (به وقت تهران). */
+    routeRateStatus() {
+      const today = tehranDate(clock());
+      return store
+        .listRoutes()
+        .filter((r) => r.active)
+        .map((route) => {
+          const latest = store.latestRouteRate(route.id, today);
+          return {
+            routeId: route.id,
+            routeName: route.name,
+            latest,
+            ageDays: latest ? daysBetween(latest.date, today) : null,
+          };
+        });
+    },
+
+    /** تاریخچه‌ی نرخ‌های یک روش، جدیدترین اول. */
+    routeRateHistory: (routeId: string) => store.listRouteRates(routeId),
+
+    /** نرخ روش امروز (به وقت تهران) را ثبت می‌کند. */
+    setRouteRate(routeId: string, rawToman: string) {
+      if (!store.listRoutes().some((r) => r.id === routeId)) {
+        throw new Error(`روش خرید ناشناخته: ${routeId}`);
+      }
+      const toman = toMinorUnits(rawToman, 0);
+      if (toman <= 0) throw new InvalidNumberError(rawToman);
+      store.saveRouteRate({ routeId, date: tehranDate(clock()), toman });
+    },
 
     priceProduct(input: PriceInput) {
       const today = tehranDate(clock());
@@ -68,6 +102,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             routeName: route.name,
             routeRate: { toman: rate.toman, date: rate.date },
             goodsToman: toWholeToman(goodsMilli),
+            warnings: staleRateWarnings(rate.date, today),
           };
           if (tariff.kind === "quote") {
             return { ...base, shippingFee: null, routePrice: null, awaitingShippingQuote: true };
@@ -91,4 +126,9 @@ export function createStudio({ store, clock }: StudioDeps) {
       return { routes };
     },
   };
+}
+
+function staleRateWarnings(rateDate: string, today: string): Warning[] {
+  const ageDays = daysBetween(rateDate, today);
+  return ageDays > 0 ? [{ kind: "stale-route-rate", severity: "red", ageDays }] : [];
 }

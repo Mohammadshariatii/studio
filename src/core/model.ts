@@ -37,4 +37,8 @@ export interface StudioStore {
   listCategories(): Category[];
   /** آخرین نرخ روش در تاریخ داده‌شده یا پیش از آن. */
   latestRouteRate(routeId: string, onOrBefore: string): RouteRate | undefined;
+  /** نرخ یک روز را ثبت می‌کند؛ اگر برای همان روز نرخی هست، جایش را می‌گیرد. */
+  saveRouteRate(rate: RouteRate): void;
+  /** همه‌ی نرخ‌های یک روش، جدیدترین اول. */
+  listRouteRates(routeId: string): RouteRate[];
 }

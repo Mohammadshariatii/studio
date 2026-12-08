@@ -1,5 +1,5 @@
-import type { Category } from "../core/model.ts";
-import type { PriceInput, RoutePricing } from "../core/studio.ts";
+import type { Category, RouteRate } from "../core/model.ts";
+import type { PriceInput, RoutePricing, Warning } from "../core/studio.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
@@ -8,6 +8,15 @@ const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
   month: "long",
   year: "numeric",
 });
+
+/** تاریخ YYYY-MM-DD را شمسی نمایش می‌دهد، مثل «۱۴ آذر ۱۴۰۵». */
+function formatDate(isoDate: string): string {
+  return persianDate.format(new Date(isoDate + "T12:00:00Z"));
+}
+
+function formatAge(ageDays: number): string {
+  return ageDays === 1 ? "دیروز" : `${tomanFormat.format(ageDays)} روز پیش`;
+}
 
 export function escapeHtml(s: string): string {
   return s.replace(
@@ -21,8 +30,19 @@ export interface FormValues extends Required<PriceInput> {
   link: string;
 }
 
+/** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
+export interface RateStatusView {
+  routeId: string;
+  routeName: string;
+  latest: RouteRate | undefined;
+  ageDays: number | null;
+  history: RouteRate[];
+}
+
 export interface PageState {
   categories: Category[];
+  rates: RateStatusView[];
+  rateError?: string;
   values: FormValues;
   routes?: RoutePricing[];
   error?: string;
@@ -72,11 +92,19 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .total span:last-child { color: var(--accent); }
 .error { color: var(--bad); font-weight: 700; }
 .wait { color: var(--bad); }
+.warn { color: var(--bad); font-weight: 700; margin: 0 0 8px; }
+.rate-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; background: none; }
+.rate-form input { flex: 1; }
+.rate-form button { width: auto; margin: 0; padding: 10px 18px; }
+details { margin-top: 8px; font-size: .9rem; color: var(--muted); }
+summary { cursor: pointer; }
 </style>
 </head>
 <body>
 <main>
 <h1>قیمت‌گذاری کالا</h1>
+${state.rates.map(renderRateStatus).join("")}
+${state.rateError ? `<p class="card error">${escapeHtml(state.rateError)}</p>` : ""}
 <form method="post" action="/">
   <label for="link">لینک کالا (برای مرجع)</label>
   <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
@@ -100,11 +128,42 @@ ${(state.routes ?? []).map(renderRoute).join("")}
 </html>`;
 }
 
+function renderRateStatus(s: RateStatusView): string {
+  const current = s.latest
+    ? `${tomanFormat.format(s.latest.toman)} تومان، ${formatDate(s.latest.date)}`
+    : "هنوز نرخی ثبت نشده";
+  const warn =
+    s.ageDays === null
+      ? `<p class="warn">نرخی ثبت نشده؛ قیمت‌گذاری با این روش ممکن نیست.</p>`
+      : s.ageDays > 0
+        ? `<p class="warn">نرخ امروز وارد نشده؛ آخرین نرخ مال ${formatAge(s.ageDays)} است.</p>`
+        : "";
+  const history = s.history
+    .slice(0, 10)
+    .map((r) => `<div class="row"><span>${formatDate(r.date)}</span><span>${tomanFormat.format(r.toman)}</span></div>`)
+    .join("");
+  return `<section class="card">
+  <h2>نرخ امروز: ${escapeHtml(s.routeName)}</h2>
+  ${warn}
+  <div class="row"><span>آخرین نرخ</span><span>${current}</span></div>
+  <form class="rate-form" method="post" action="/rate">
+    <input type="hidden" name="routeId" value="${escapeHtml(s.routeId)}">
+    <input name="toman" inputmode="numeric" required placeholder="نرخ امروز (تومان برای هر لیر)" aria-label="نرخ امروز">
+    <button type="submit">ثبت</button>
+  </form>
+  ${history ? `<details><summary>تاریخچه‌ی نرخ‌ها</summary>${history}</details>` : ""}
+</section>`;
+}
+
+const warningText: Record<Warning["kind"], (w: Warning) => string> = {
+  "stale-route-rate": (w) => `این قیمت با نرخ ${formatAge(w.ageDays)} حساب شده.`,
+};
+
 function renderRoute(r: RoutePricing): string {
   const rows: [string, string][] = [
     [
       "نرخ روش",
-      `${tomanFormat.format(r.routeRate.toman)} تومان (${persianDate.format(new Date(r.routeRate.date + "T12:00:00Z"))})`,
+      `${tomanFormat.format(r.routeRate.toman)} تومان (${formatDate(r.routeRate.date)})`,
     ],
     ["مبلغ کالا", `${tomanFormat.format(r.goodsToman)} تومان`],
   ];
@@ -116,6 +175,7 @@ function renderRoute(r: RoutePricing): string {
   const total = r.routePrice === null ? "—" : `${tomanFormat.format(r.routePrice)} تومان`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
+  ${r.warnings.map((w) => `<p class="warn">${escapeHtml(warningText[w.kind](w))}</p>`).join("")}
   ${rows.map(([k, val]) => `<div class="row"><span>${k}</span><span>${val}</span></div>`).join("")}
   <div class="row total"><span>قیمت روش</span><span>${total}</span></div>
 </section>`;

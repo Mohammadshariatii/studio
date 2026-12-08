@@ -78,6 +78,17 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         .get(routeId, onOrBefore);
       return r && { routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) };
     },
+    listRouteRates(routeId): RouteRate[] {
+      return db
+        .prepare("SELECT route_id, date, toman FROM route_rates WHERE route_id = ? ORDER BY date DESC")
+        .all(routeId)
+        .map((r) => ({ routeId: String(r.route_id), date: String(r.date), toman: Number(r.toman) }));
+    },
+    saveRouteRate(rate) {
+      db.prepare(
+        "INSERT INTO route_rates (route_id, date, toman) VALUES (?, ?, ?) ON CONFLICT (route_id, date) DO UPDATE SET toman = excluded.toman",
+      ).run(rate.routeId, rate.date, rate.toman);
+    },
     close: () => db.close(),
   };
 }

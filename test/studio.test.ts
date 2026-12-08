@@ -67,4 +67,65 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.routePrice).toBe(13_558_000);
     });
   });
+
+  describe("نرخ روش روزانه", () => {
+    const route = "intermediary-tr";
+
+    it("نرخی که امروز ثبت می‌شود، در قیمت‌گذاری همان روز به کار می‌رود", () => {
+      const s = studio(() => new Date("2026-12-08T09:00:00+03:30")); // ۱۷ آذر
+      s.setRouteRate(route, "۶٬۶۰۰");
+      const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
+      expect(r.routeRate).toEqual({ toman: 6600, date: "2026-12-08" });
+      expect(r.routePrice).toBe(13_777_000); // 13,127,796 + 650,000
+      expect(r.warnings).toEqual([]);
+    });
+
+    it("اگر نرخ امروز ثبت نشده، با آخرین نرخ حساب می‌کند و هشدار قرمز با سن نرخ می‌دهد", () => {
+      const s = studio(() => new Date("2026-12-08T09:00:00+03:30")); // ۱۷ آذر، آخرین نرخ ۱۴ آذر
+      const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
+      expect(r.routePrice).toBe(13_558_000);
+      expect(r.warnings).toEqual([{ kind: "stale-route-rate", severity: "red", ageDays: 3 }]);
+    });
+
+    it("سن نرخ با روزهای تهران حساب می‌شود، نه ۲۴ ساعت", () => {
+      // ۰۰:۳۰ بامداد ۱۵ آذر به وقت تهران: نرخ ۱۴ آذر یک روز سن دارد.
+      const s = studio(() => new Date("2026-12-05T21:00:00Z"));
+      const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
+      expect(r.warnings).toEqual([{ kind: "stale-route-rate", severity: "red", ageDays: 1 }]);
+    });
+
+    it("تاریخچه‌ی نرخ‌ها جدیدترین اول است و ثبت دوباره در همان روز جایگزین می‌شود", () => {
+      let now = new Date("2026-12-07T09:00:00+03:30");
+      const s = studio(() => now);
+      s.setRouteRate(route, "6550");
+      now = new Date("2026-12-08T09:00:00+03:30");
+      s.setRouteRate(route, "6600");
+      s.setRouteRate(route, "6620"); // اصلاح نرخ همان روز
+      expect(s.routeRateHistory(route)).toEqual([
+        { routeId: route, date: "2026-12-08", toman: 6620 },
+        { routeId: route, date: "2026-12-07", toman: 6550 },
+        { routeId: route, date: "2026-12-05", toman: 6490 },
+      ]);
+    });
+
+    it("نرخ نامعتبر یا صفر ثبت نمی‌شود", () => {
+      const s = studio();
+      expect(() => s.setRouteRate(route, "abc")).toThrow("عدد نامعتبر");
+      expect(() => s.setRouteRate(route, "0")).toThrow("عدد نامعتبر");
+      expect(() => s.setRouteRate(route, "6490.5")).toThrow("عدد نامعتبر");
+      expect(s.routeRateHistory(route)).toHaveLength(1);
+    });
+
+    it("وضعیت نرخ هر روش فعال را با آخرین نرخ و سنش می‌دهد", () => {
+      const s = studio(() => new Date("2026-12-08T09:00:00+03:30"));
+      expect(s.routeRateStatus()).toEqual([
+        {
+          routeId: route,
+          routeName: "واسطه‌ی فعلی، مسیر ترکیه",
+          latest: { routeId: route, date: "2026-12-05", toman: 6490 },
+          ageDays: 3,
+        },
+      ]);
+    });
+  });
 });

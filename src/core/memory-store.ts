@@ -15,5 +15,16 @@ export function createMemoryStore(): StudioStore {
         .filter((r) => r.routeId === routeId && r.date <= onOrBefore)
         .sort((a, b) => b.date.localeCompare(a.date))[0];
     },
+    listRouteRates(routeId) {
+      return rates
+        .filter((r) => r.routeId === routeId)
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((r) => ({ ...r }));
+    },
+    saveRouteRate(rate) {
+      const i = rates.findIndex((r) => r.routeId === rate.routeId && r.date === rate.date);
+      if (i >= 0) rates.splice(i, 1);
+      rates.push({ ...rate });
+    },
   };
 }

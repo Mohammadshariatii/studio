@@ -40,9 +40,20 @@ createServer(async (req, res) => {
       return res.end(readFileSync(join(fontsDir, name)));
     }
 
+    if (req.method === "POST" && url.pathname === "/rate") {
+      const form = new URLSearchParams(await readBody(req));
+      try {
+        studio.setRouteRate(form.get("routeId") ?? "", form.get("toman") ?? "");
+      } catch (e) {
+        return sendPage(res, { ...baseState(), rateError: errorText(e) });
+      }
+      res.writeHead(303, { location: "/" }).end();
+      return;
+    }
+
     if (url.pathname !== "/") return notFound(res);
 
-    const state: PageState = { categories: studio.listCategories(), values: { ...emptyValues } };
+    const state: PageState = baseState();
 
     if (req.method === "POST") {
       const form = new URLSearchParams(await readBody(req));
@@ -55,15 +66,14 @@ createServer(async (req, res) => {
       try {
         state.routes = studio.priceProduct(state.values).routes;
       } catch (e) {
-        state.error = e instanceof InvalidNumberError ? `${e.message}. فقط عدد بنویس.` : String((e as Error).message);
+        state.error = errorText(e);
       }
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
       return;
     }
 
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(renderPage(state));
+    sendPage(res, state);
   } catch (e) {
     console.error(e);
     res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }).end("خطای داخلی");
@@ -71,6 +81,25 @@ createServer(async (req, res) => {
 }).listen(PORT, HOST, () => {
   console.log(`استودیو روشن شد: http://localhost:${PORT}`);
 });
+
+function baseState(): PageState {
+  return {
+    categories: studio.listCategories(),
+    rates: studio
+      .routeRateStatus()
+      .map((s) => ({ ...s, history: studio.routeRateHistory(s.routeId) })),
+    values: { ...emptyValues },
+  };
+}
+
+function sendPage(res: import("node:http").ServerResponse, state: PageState) {
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(renderPage(state));
+}
+
+function errorText(e: unknown): string {
+  return e instanceof InvalidNumberError ? `${e.message}. فقط عدد بنویس.` : String((e as Error).message);
+}
 
 function notFound(res: import("node:http").ServerResponse) {
   res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("پیدا نشد");
