@@ -55,7 +55,7 @@ createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/results") {
       const values = readPriceForm(await readBody(req));
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(renderResults(price(values)));
+      res.end(renderResults(priceForm(values)));
       return;
     }
 
@@ -65,7 +65,7 @@ createServer(async (req, res) => {
 
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));
-      Object.assign(state, price(state.values));
+      Object.assign(state, priceForm(state.values));
     } else if (req.method !== "GET") {
       res.writeHead(405).end();
       return;
@@ -90,7 +90,8 @@ function readPriceForm(body: string): FormValues {
   };
 }
 
-function price(values: FormValues): Pick<PageState, "routes" | "error"> {
+/** فرم قیمت‌گذاری را حساب می‌کند؛ خطای ورودی کاربر به پیام تبدیل می‌شود. */
+function priceForm(values: FormValues): Pick<PageState, "routes" | "error"> {
   try {
     return { routes: studio.priceProduct(values).routes };
   } catch (e) {

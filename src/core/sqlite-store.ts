@@ -108,6 +108,32 @@ function toTariff(kind: string, toman: number): ShippingTariff {
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
   migrateToV2(db);
+  migrateToV3(db);
+}
+
+/**
+ * نسخه‌ی ۳: ترتیب دسته‌های اولیه را یکی می‌کند. نسخه‌ی ۲ کیف را ته فهرست گذاشته بود،
+ * در حالی که پایگاه داده‌ی تازه آن را بعد از بوت دارد. دسته‌هایی که کاربر بعداً بسازد، بعد از این‌ها می‌آیند.
+ */
+function migrateToV3(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 3) return;
+  const order = [
+    "tshirt", "knit", "jeans", "jacket", "shoes", "boots", "bag",
+    "perfume", "cologne", "watch", "cosmetics", "accessory",
+  ];
+  db.exec("BEGIN");
+  try {
+    const others = db
+      .prepare(`SELECT id FROM categories WHERE id NOT IN (${order.map(() => "?").join(",")}) ORDER BY sort`)
+      .all(...order);
+    const setSort = db.prepare("UPDATE categories SET sort = ? WHERE id = ?");
+    [...order, ...others.map((r) => String(r.id))].forEach((id, i) => setSort.run(i, id));
+    db.exec("PRAGMA user_version = 3");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /** نسخه‌ی ۲: دسته‌ی کیف (۱۷ آذر ۱۴۰۵)، برای پایگاه داده‌هایی که پیش از آن ساخته شده‌اند. */

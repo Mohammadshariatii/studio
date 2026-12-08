@@ -58,6 +58,7 @@ export function renderPage(state: PageState): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>استودیو</title>
+<script>document.documentElement.classList.add("js")</script>
 <style>
 @font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Regular.woff2) format("woff2"); font-weight: 400; }
 @font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Bold.woff2) format("woff2"); font-weight: 700; }
@@ -103,7 +104,7 @@ summary { cursor: pointer; }
 <body>
 <main>
 <h1>قیمت‌گذاری کالا</h1>
-${state.rates.filter((r) => r.warning).length || state.rateError ? `<p class="card warn"><a href="#rates">${escapeHtml(state.rateError ?? "نرخ امروز را وارد کن")} ↓</a></p>` : ""}
+${renderRateBanner(state)}
 <div class="workspace">
 <form id="price-form" method="post" action="/">
   <label for="sourcePrice">قیمت مبدأ (لیر)</label>
@@ -123,8 +124,7 @@ ${state.rates.filter((r) => r.warning).length || state.rateError ? `<p class="ca
 </form>
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 </div>
-${state.rates.map(renderRateStatus).join("")}
-${state.rateError ? `<p class="card error">${escapeHtml(state.rateError)}</p>` : ""}
+<div id="rates">${state.rates.map(renderRateStatus).join("")}</div>
 </main>
 <script>${quickModeScript}</script>
 </body>
@@ -146,33 +146,45 @@ const quickModeScript = `
   const price = document.getElementById("sourcePrice");
   const category = document.getElementById("categoryId");
   const KEY = "studio:lastCategory";
-  document.documentElement.classList.add("js");
   try {
     const saved = localStorage.getItem(KEY);
     if (!price.value && saved && [...category.options].some((o) => o.value === saved)) {
       category.value = saved;
     }
   } catch {}
-  if (!price.value) price.focus();
   let timer, seq = 0;
   async function update() {
     const mine = ++seq;
     if (!price.value.trim()) { results.innerHTML = ""; return; }
+    let html;
     try {
       const res = await fetch("/results", { method: "POST", body: new URLSearchParams(new FormData(form)) });
-      if (mine === seq && res.ok) results.innerHTML = await res.text();
-    } catch {}
+      html = res.ok ? await res.text() : null;
+    } catch {
+      html = null;
+    }
+    if (mine !== seq) return; // جواب تازه‌تری در راه است
+    results.innerHTML = html ?? '<p class="card error">حساب نشد؛ دوباره امتحان کن. قیمت قبلی معتبر نیست.</p>';
   }
   form.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 150); });
+  // تغییر دسته رویداد input فرم را هم می‌فرستد؛ اینجا فقط به خاطر سپرده می‌شود.
   category.addEventListener("change", () => {
     try { localStorage.setItem(KEY, category.value); } catch {}
-    update();
   });
   form.addEventListener("submit", (e) => { e.preventDefault(); update(); });
 })();
 `;
 
-function renderRateStatus(s: RateStatusView, i: number): string {
+/** یادآوری بالای صفحه: خطای ثبت نرخ، یا هشدار نرخ قدیمی با سنش، با پیوند به بخش نرخ‌ها. */
+function renderRateBanner(state: PageState): string {
+  if (state.rateError) return `<p class="card error"><a href="#rates">${escapeHtml(state.rateError)} ↓</a></p>`;
+  const stale = state.rates.filter((r) => r.warning);
+  if (!stale.length) return "";
+  const lines = stale.map((r) => `${escapeHtml(r.routeName)}: ${escapeHtml(r.warning!.message)}`).join("<br>");
+  return `<p class="card warn"><a href="#rates">${lines} ↓</a></p>`;
+}
+
+function renderRateStatus(s: RateStatusView): string {
   const current = s.latest
     ? `${tomanFormat.format(s.latest.toman)} تومان، ${formatDate(s.latest.date)}`
     : "هنوز نرخی ثبت نشده";
@@ -180,7 +192,7 @@ function renderRateStatus(s: RateStatusView, i: number): string {
   const history = s.history
     .map((r) => `<div class="row"><span>${formatDate(r.date)}</span><span>${tomanFormat.format(r.toman)}</span></div>`)
     .join("");
-  return `<section class="card"${i === 0 ? ' id="rates"' : ""}>
+  return `<section class="card">
   <h2>نرخ امروز: ${escapeHtml(s.routeName)}</h2>
   ${warn}
   <div class="row"><span>آخرین نرخ</span><span>${current}</span></div>
