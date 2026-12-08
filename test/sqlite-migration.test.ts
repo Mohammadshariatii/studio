@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSqliteStore } from "../src/core/sqlite-store.ts";
 import { createStudio } from "../src/core/studio.ts";
+import { seedCategories } from "../src/core/seed.ts";
 
 describe("migration پایگاه داده", () => {
   it("پایگاه داده‌ای که پیش از دسته‌ی کیف ساخته شده، کیف را درست بعد از بوت می‌گیرد", () => {
@@ -27,7 +28,7 @@ describe("migration پایگاه داده", () => {
 
     const studio = createStudio({ store, clock: () => new Date("2026-12-05T10:00:00+03:30") });
     const [r] = studio.priceProduct({ sourcePrice: "1000", categoryId: "bag" }).routes;
-    expect(r!.routePrice).toBe(6_880_000);
+    expect(r!.routePrice).toBe(6_815_000);
   });
 
   it("وزن پیش‌فرض بوت در پایگاه داده‌ی قدیمی از ۱.۵ به ۱ کیلو می‌رسد", () => {
@@ -38,5 +39,52 @@ describe("migration پایگاه داده", () => {
     raw.close();
     const boots = createSqliteStore(path).listCategories().find((c) => c.id === "boots");
     expect(boots?.defaultWeightGrams).toBe(1000);
+  });
+
+  it("نسخه‌ی ۶: وزن‌های تازه و کاپشن دوتایی، بدون دست زدن به چیزی که کاربر عوض کرده", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+
+    // پایگاه داده را به حالت نسخه‌ی ۵ برمی‌گردانیم.
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      DELETE FROM tariffs WHERE category_id = 'puffer';
+      DELETE FROM categories WHERE id = 'puffer';
+      UPDATE categories SET sort = sort - 1 WHERE sort > 3;
+      UPDATE categories SET name = 'کاپشن', default_weight_grams = 1200 WHERE id = 'jacket';
+      UPDATE categories SET default_weight_grams = 250 WHERE id = 'tshirt';
+      UPDATE categories SET default_weight_grams = 800 WHERE id = 'jeans';
+      UPDATE categories SET default_weight_grams = 600 WHERE id = 'bag';
+      ALTER TABLE categories DROP COLUMN override_margin_bp;
+      ALTER TABLE categories DROP COLUMN override_margin_fixed_toman;
+      UPDATE categories SET margin_bp = 2000, margin_fixed_toman = 0;
+      UPDATE categories SET margin_bp = 3000 WHERE id = 'watch';
+      PRAGMA user_version = 5;
+    `);
+    raw.close();
+
+    const migrated = createSqliteStore(path).listCategories();
+    const fresh = createSqliteStore(":memory:").listCategories();
+    expect(migrated.map((c) => c.id)).toEqual(fresh.map((c) => c.id));
+    const byId = (id: string) => migrated.find((c) => c.id === id)!;
+    expect(byId("tshirt").defaultWeightGrams).toBe(200);
+    expect(byId("bag").defaultWeightGrams).toBe(500);
+    expect(byId("jeans").defaultWeightGrams).toBe(800); // کاربر عوضش کرده بود
+    expect(byId("jacket")).toMatchObject({ name: "کاپشن سبک", defaultWeightGrams: 600 });
+    expect(byId("puffer")).toMatchObject({ name: "کاپشن پفی و پالتو", defaultWeightGrams: 1000 });
+    expect(byId("shoes").margin).toBeUndefined(); // همان ۲۰٪ موقت بود، پس پله‌ها
+    expect(byId("watch").margin).toEqual({ percentBp: 3000, fixedToman: 0 }); // کاربر عوضش کرده بود
+
+    const studio = createStudio({
+      store: createSqliteStore(path),
+      clock: () => new Date("2026-12-05T10:00:00+03:30"),
+    });
+    const [r] = studio.priceProduct({ sourcePrice: "1000", categoryId: "puffer" }).routes;
+    expect(r!.shippingFee).toBe(650_000);
+  });
+
+  it("پایگاه داده‌ی تازه دسته‌ها را به ترتیب داده‌ی اولیه دارد", () => {
+    const fresh = createSqliteStore(":memory:").listCategories();
+    expect(fresh.map((c) => c.id)).toEqual(seedCategories.map((c) => c.id));
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createStudio } from "../src/core/studio.ts";
 import { createMemoryStore } from "../src/core/memory-store.ts";
 import { createSqliteStore } from "../src/core/sqlite-store.ts";
+import { UserError } from "../src/core/errors.ts";
 
 const today = () => new Date("2026-12-05T10:00:00+03:30"); // ۱۴ آذر ۱۴۰۵
 
@@ -20,6 +21,25 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     if (!r) throw new Error("route missing");
     return r;
   }
+
+  it("وزن‌های پیش‌فرض طبق پژوهش و وزن‌های واقعی واسطه؛ کاپشن دو دسته است", () => {
+    const weights = Object.fromEntries(
+      studio().listCategories().map((c) => [c.name, c.defaultWeightGrams]),
+    );
+    expect(weights).toMatchObject({
+      "تیشرت": 200,
+      "بافت و ژاکت": 500,
+      "جین": 600,
+      "کاپشن سبک": 600,
+      "کاپشن پفی و پالتو": 1000,
+      "بوت و نیم‌بوت": 1000,
+      "کیف": 500,
+    });
+    const ids = studio().listCategories().map((c) => c.id);
+    expect(ids.indexOf("puffer")).toBe(ids.indexOf("jacket") + 1);
+    const r = intermediary(studio().priceProduct({ sourcePrice: "1000", categoryId: "puffer" }));
+    expect(r.shippingFee).toBe(650_000);
+  });
 
   describe("قیمت‌گذاری با واسطه‌ی فعلی", () => {
     it("کفش U.S. Polo Belo با کرایه‌ی جفتی همان استعلام واسطه را می‌دهد", () => {
@@ -47,10 +67,10 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.routeRate).toEqual({ toman: 6490, date: "2026-12-05" });
     });
 
-    it("کیف با کرایه‌ی کیلویی و وزن پیش‌فرض ۰.۶ کیلو قیمت می‌خورد", () => {
+    it("کیف با کرایه‌ی کیلویی و وزن پیش‌فرض ۰.۵ کیلو قیمت می‌خورد", () => {
       const r = intermediary(studio().priceProduct({ sourcePrice: "1000", categoryId: "bag" }));
-      expect(r.shippingFee).toBe(390_000);
-      expect(r.routePrice).toBe(6_880_000); // 6,490,000 + 390,000
+      expect(r.shippingFee).toBe(325_000);
+      expect(r.routePrice).toBe(6_815_000); // 6,490,000 + 325,000
     });
 
     it("برای دسته‌ی استعلامی قیمت روش نمی‌دهد و منتظر استعلام کرایه است", () => {
@@ -149,14 +169,101 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
   });
 
   describe("حاشیه‌ی سود و قیمت فروش", () => {
-    it("با سود پیش‌فرض دسته (۲۰٪)، قیمت فروش رو به بالا به x,490,000 یا x,990,000 رُند می‌شود", () => {
+    it("بدون سود دسته‌ای، درصد سود از پله‌ی قیمت تمام‌شده می‌آید: بالای ۸ میلیون ۱۷٪", () => {
       const r = intermediary(studio().priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
       expect(r.sale?.landedCost).toBe(13_558_000);
-      expect(r.sale?.salePrice).toBe(16_490_000); // 13,558,000 + 2,711,600 = 16,269,600 → 16,490,000
-      expect(r.sale?.profit).toBe(2_932_000);
-      expect(r.sale?.roundingGain).toBe(220_400);
-      expect(r.margin).toEqual({ percentBp: 2000, fixedToman: 0, isCategoryDefault: true });
-      expect(r.sale?.realMarginPercent).toBeCloseTo(17.78, 2); // 2,932,000 ÷ 16,490,000
+      expect(r.sale?.salePrice).toBe(15_990_000); // 13,558,000 + 2,304,860 = 15,862,860 → 15,990,000
+      expect(r.sale?.profit).toBe(2_432_000);
+      expect(r.sale?.roundingGain).toBe(127_140);
+      expect(r.sale?.margin).toEqual({
+        source: "tier",
+        percentBp: 1700,
+        fixedToman: 0,
+        discountExtraBp: 0,
+        floorApplied: false,
+        tier: { upToToman: null, percentBp: 1700 },
+      });
+      expect(r.sale?.realMarginPercent).toBeCloseTo(15.21, 2); // 2,432,000 ÷ 15,990,000
+    });
+
+    it("ژاکت Tudors (قیمت تمام‌شده‌ی ۳ تا ۸ میلیون) با پله‌ی ۲۲٪", () => {
+      const r = intermediary(studio().priceProduct({ sourcePrice: "908.46", categoryId: "knit" }));
+      expect(r.sale?.margin.percentBp).toBe(2200);
+      expect(r.sale?.salePrice).toBe(7_990_000); // 6,220,000 + 1,368,400 = 7,588,400
+    });
+
+    // ۳۶۲٫۱۰ لیر × ۶٬۴۹۰ + ۶۵۰٬۰۰۰ = ۳٬۰۰۰٬۰۲۹ → قیمت روش دقیقاً ۳٬۰۰۰٬۰۰۰
+    it("مرز پله جزو پله‌ی پایین است", () => {
+      const s = studio();
+      s.updateSettings({ minProfitToman: "0" });
+      const atEdge = intermediary(s.priceProduct({ sourcePrice: "362.10", categoryId: "shoes" }));
+      expect(atEdge.sale?.landedCost).toBe(3_000_000);
+      expect(atEdge.sale?.margin.percentBp).toBe(3000);
+      const above = intermediary(s.priceProduct({ sourcePrice: "362.30", categoryId: "shoes" }));
+      expect(above.sale?.landedCost).toBe(3_001_000);
+      expect(above.sale?.margin.percentBp).toBe(2200);
+    });
+
+    // تیشرت ۳۰۰ لیری: ۱٬۹۴۷٬۰۰۰ + کرایه‌ی ۲۰۰ گرم ۱۳۰٬۰۰۰ = ۲٬۰۷۷٬۰۰۰
+    const cheapTshirt = { sourcePrice: "300", categoryId: "tshirt", weightKg: "0.2" };
+
+    it("کف سود: اگر سود درصدی کمتر از ۱٫۲ میلیون باشد، کف سود جایش را می‌گیرد", () => {
+      const r = intermediary(studio().priceProduct(cheapTshirt));
+      expect(r.sale?.landedCost).toBe(2_077_000);
+      // ۳۰٪ = ۶۲۳٬۱۰۰ < ۱٬۲۰۰٬۰۰۰ → ۳٬۲۷۷٬۰۰۰ → ۳٬۴۹۰٬۰۰۰
+      expect(r.sale?.salePrice).toBe(3_490_000);
+      expect(r.sale?.margin.floorApplied).toBe(true);
+      expect(r.sale?.profit).toBeGreaterThanOrEqual(1_200_000);
+    });
+
+    it("کف سود در تنظیمات قابل تغییر است (مثلاً ۱٫۵ میلیون)", () => {
+      const s = studio();
+      expect(s.getSettings().minProfitToman).toBe(1_200_000);
+      s.updateSettings({ minProfitToman: "۱٬۵۰۰٬۰۰۰" });
+      expect(intermediary(s.priceProduct(cheapTshirt)).sale?.salePrice).toBe(3_990_000); // 3,577,000
+    });
+
+    it("کالای تخفیف‌خورده ۵ واحد درصد سود بیشتر می‌گیرد", () => {
+      const r = intermediary(
+        studio().priceProduct({ sourcePrice: "1989.06", categoryId: "shoes", discounted: true }),
+      );
+      expect(r.sale?.margin).toMatchObject({ percentBp: 1700, discountExtraBp: 500 });
+      expect(r.sale?.salePrice).toBe(16_990_000); // 13,558,000 × 1.22 = 16,540,760
+    });
+
+    it("پله‌ها و سود اضافه‌ی تخفیف در تنظیمات قابل تغییرند", () => {
+      const s = studio();
+      s.updateSettings({
+        marginTiers: [
+          { upToToman: "۵٬۰۰۰٬۰۰۰", percent: "25" },
+          { upToToman: "", percent: "15" },
+        ],
+        discountExtraPercent: "10",
+      });
+      expect(s.getSettings().marginTiers).toEqual([
+        { upToToman: 5_000_000, percentBp: 2500 },
+        { upToToman: null, percentBp: 1500 },
+      ]);
+      const r = intermediary(
+        s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes", discounted: true }),
+      );
+      expect(r.sale?.margin).toMatchObject({ percentBp: 1500, discountExtraBp: 1000 });
+    });
+
+    it("پله‌های نامرتب یا پله‌ی آخرِ سقف‌دار خطای کاربر است", () => {
+      const s = studio();
+      expect(() =>
+        s.updateSettings({
+          marginTiers: [
+            { upToToman: "8000000", percent: "20" },
+            { upToToman: "3000000", percent: "30" },
+            { upToToman: "", percent: "17" },
+          ],
+        }),
+      ).toThrow(UserError);
+      expect(() =>
+        s.updateSettings({ marginTiers: [{ upToToman: "3000000", percent: "30" }] }),
+      ).toThrow(UserError);
     });
 
     // ۸۹۹٫۸۵ لیر × ۶٬۴۹۰ = ۵٬۸۴۰٬۰۲۶٫۵ + کرایه‌ی جفتی ۶۵۰٬۰۰۰ → قیمت روش دقیقاً ۶٬۴۹۰٬۰۰۰
@@ -165,7 +272,7 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     it("سود اختصاصی کالا جای پیش‌فرض دسته را می‌گیرد؛ مبلغ دقیقاً روی مرز رُند نمی‌شود", () => {
       const r = intermediary(studio().priceProduct(onBoundary));
       expect(r.sale?.landedCost).toBe(6_490_000);
-      expect(r.margin).toEqual({ percentBp: 0, fixedToman: 0, isCategoryDefault: false });
+      expect(r.sale?.margin).toMatchObject({ source: "product", percentBp: 0, fixedToman: 0, floorApplied: false });
       expect(r.sale?.salePrice).toBe(6_490_000);
       expect(r.sale?.roundingGain).toBe(0);
     });
@@ -203,18 +310,33 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
       expect(r.sale?.sideCosts).toEqual({ fixed: 0, riskReserve: 677_900 });
       expect(r.sale?.landedCost).toBe(14_235_900);
-      expect(r.sale?.salePrice).toBe(17_490_000); // 14,235,900 × 1.2 = 17,083,080
+      expect(r.sale?.salePrice).toBe(16_990_000); // 14,235,900 × 1.17 = 16,656,003
     });
 
-    it("سود پیش‌فرض دسته قابل تغییر است: درصد و مبلغ ثابت", () => {
+    it("سود دسته جای پله‌ها را می‌گیرد و با خالی کردنش، پله‌ها برمی‌گردند", () => {
       const s = studio();
       s.setCategoryMargin("shoes", { percent: "30", fixedToman: "100000" });
       const r = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
       expect(r.sale?.salePrice).toBe(17_990_000); // 13,558,000 + 4,067,400 + 100,000 = 17,725,400
+      expect(r.sale?.margin.source).toBe("category");
       expect(s.listCategories().find((c) => c.id === "shoes")!.margin).toEqual({
         percentBp: 3000,
         fixedToman: 100_000,
       });
+
+      s.setCategoryMargin("shoes", { percent: "", fixedToman: "" });
+      expect(s.listCategories().find((c) => c.id === "shoes")!.margin).toBeUndefined();
+      const back = intermediary(s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));
+      expect(back.sale?.margin.source).toBe("tier");
+    });
+
+    it("کف سود روی سود دسته هم هست، ولی سود اختصاصی کالا را دست نمی‌زند", () => {
+      const s = studio();
+      s.setCategoryMargin("tshirt", { percent: "10", fixedToman: "" });
+      expect(intermediary(s.priceProduct(cheapTshirt)).sale?.margin.floorApplied).toBe(true);
+      const own = intermediary(s.priceProduct({ ...cheapTshirt, marginPercent: "10" }));
+      expect(own.sale?.margin.floorApplied).toBe(false);
+      expect(own.sale?.salePrice).toBe(2_490_000); // 2,077,000 + 207,700
     });
 
     it("دسته‌ی استعلامی تا کرایه معلوم نیست قیمت فروش ندارد", () => {

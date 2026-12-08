@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isSaleRounding } from "./model.ts";
 import type {
   Category,
+  MarginTier,
   PricingSettings,
   PurchaseRoute,
   RouteRate,
@@ -56,6 +57,11 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         saleRounding: isSaleRounding(get("sale_rounding"))
           ? (get("sale_rounding") as SaleRounding)
           : seedSettings.saleRounding,
+        marginTiers: get("margin_tiers")
+          ? (JSON.parse(String(get("margin_tiers"))) as MarginTier[])
+          : structuredClone(seedSettings.marginTiers),
+        minProfitToman: Number(get("min_profit_toman") ?? seedSettings.minProfitToman),
+        discountExtraBp: Number(get("discount_extra_bp") ?? seedSettings.discountExtraBp),
       };
     },
     saveSettings(s) {
@@ -67,6 +73,9 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         put.run("fixed_side_cost_toman", String(s.fixedSideCostToman));
         put.run("risk_reserve_bp", String(s.riskReserveBp));
         put.run("sale_rounding", s.saleRounding);
+        put.run("margin_tiers", JSON.stringify(s.marginTiers));
+        put.run("min_profit_toman", String(s.minProfitToman));
+        put.run("discount_extra_bp", String(s.discountExtraBp));
         db.exec("COMMIT");
       } catch (e) {
         db.exec("ROLLBACK");
@@ -74,16 +83,14 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
       }
     },
     saveCategoryMargin(categoryId, margin) {
-      db.prepare("UPDATE categories SET margin_bp = ?, margin_fixed_toman = ? WHERE id = ?").run(
-        margin.percentBp,
-        margin.fixedToman,
-        categoryId,
-      );
+      db.prepare(
+        "UPDATE categories SET override_margin_bp = ?, override_margin_fixed_toman = ? WHERE id = ?",
+      ).run(margin?.percentBp ?? null, margin?.fixedToman ?? null, categoryId);
     },
     listCategories(): Category[] {
       return db
         .prepare(
-          "SELECT id, name, default_weight_grams, margin_bp, margin_fixed_toman FROM categories ORDER BY sort",
+          "SELECT id, name, default_weight_grams, override_margin_bp, override_margin_fixed_toman FROM categories ORDER BY sort",
         )
         .all()
         .map((r) => ({
@@ -92,7 +99,14 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
           ...(r.default_weight_grams == null
             ? {}
             : { defaultWeightGrams: Number(r.default_weight_grams) }),
-          margin: { percentBp: Number(r.margin_bp), fixedToman: Number(r.margin_fixed_toman) },
+          ...(r.override_margin_bp == null
+            ? {}
+            : {
+                margin: {
+                  percentBp: Number(r.override_margin_bp),
+                  fixedToman: Number(r.override_margin_fixed_toman),
+                },
+              }),
         }));
     },
     listRoutes(): PurchaseRoute[] {
@@ -156,9 +170,66 @@ function migrate(db: DatabaseSync) {
   migrateToV3(db);
   migrateToV4(db);
   migrateToV5(db);
+  migrateToV6(db);
 }
 
-/** نسخه‌ی ۵: حاشیه‌ی سود پیش‌فرض هر دسته (موقتاً ۲۰٪) و جدول تنظیمات. */
+/**
+ * نسخه‌ی ۶ (۱۷ آذر ۱۴۰۵):
+ * - وزن‌های تازه‌ی پژوهش، فقط جایی که هنوز وزن قبلی داده‌ی اولیه مانده.
+ * - «کاپشن» دو دسته می‌شود: «کاپشن سبک» و «کاپشن پفی و پالتو».
+ * - سود دسته اختیاری می‌شود. ستون‌های قدیمی margin_* (NOT NULL) دیگر خوانده نمی‌شوند.
+ *   سود قدیمی فقط اگر کاربر از ۲۰٪ موقت عوضش کرده بود، سود مخصوص دسته می‌ماند.
+ */
+function migrateToV6(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 6) return;
+  const columns = db.prepare("PRAGMA table_info(categories)").all().map((c) => c.name);
+  db.exec("BEGIN");
+  try {
+    if (!columns.includes("override_margin_bp")) {
+      db.exec(`
+        ALTER TABLE categories ADD COLUMN override_margin_bp INTEGER;
+        ALTER TABLE categories ADD COLUMN override_margin_fixed_toman INTEGER;
+        UPDATE categories SET override_margin_bp = margin_bp, override_margin_fixed_toman = margin_fixed_toman
+          WHERE NOT (margin_bp = 2000 AND margin_fixed_toman = 0);
+      `);
+    }
+    const setWeight = db.prepare(
+      "UPDATE categories SET default_weight_grams = ? WHERE id = ? AND default_weight_grams = ?",
+    );
+    setWeight.run(200, "tshirt", 250);
+    setWeight.run(600, "jeans", 700);
+    setWeight.run(500, "bag", 600);
+    setWeight.run(600, "jacket", 1200);
+    db.prepare("UPDATE categories SET name = 'کاپشن سبک' WHERE id = 'jacket' AND name = 'کاپشن'").run();
+
+    db.prepare(
+      `INSERT OR IGNORE INTO categories (id, name, default_weight_grams, sort)
+       VALUES ('puffer', 'کاپشن پفی و پالتو', 1000, 0)`,
+    ).run();
+    if (db.prepare("SELECT 1 FROM routes WHERE id = 'intermediary-tr'").get()) {
+      db.prepare(
+        "INSERT OR IGNORE INTO tariffs (route_id, category_id, kind, toman) VALUES ('intermediary-tr', 'puffer', 'per-kg', 650000)",
+      ).run();
+    }
+    // کاپشن پفی درست بعد از کاپشن سبک؛ ترتیب بقیه همان می‌ماند.
+    const ids = db
+      .prepare("SELECT id FROM categories WHERE id != 'puffer' ORDER BY sort")
+      .all()
+      .map((r) => String(r.id));
+    const at = ids.indexOf("jacket");
+    ids.splice(at < 0 ? ids.length : at + 1, 0, "puffer");
+    const setSort = db.prepare("UPDATE categories SET sort = ? WHERE id = ?");
+    ids.forEach((id, i) => setSort.run(i, id));
+
+    db.exec("PRAGMA user_version = 6");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** نسخه‌ی ۵: حاشیه‌ی سود پیش‌فرض هر دسته (موقتاً ۲۰٪، از نسخه‌ی ۶ خوانده نمی‌شود) و جدول تنظیمات. */
 function migrateToV5(db: DatabaseSync) {
   if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 5) return;
   const columns = db.prepare("PRAGMA table_info(categories)").all().map((c) => c.name);
@@ -171,13 +242,6 @@ function migrateToV5(db: DatabaseSync) {
       db.exec("ALTER TABLE categories ADD COLUMN margin_fixed_toman INTEGER NOT NULL DEFAULT 0");
     }
     db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-    if (!columns.includes("margin_bp")) {
-      // سود پیش‌فرض از داده‌ی اولیه، تا SQLite و حافظه‌ی موقت یکی باشند.
-      const setMargin = db.prepare(
-        "UPDATE categories SET margin_bp = ?, margin_fixed_toman = ? WHERE id = ?",
-      );
-      for (const c of seedCategories) setMargin.run(c.margin.percentBp, c.margin.fixedToman, c.id);
-    }
     db.exec("PRAGMA user_version = 5");
     db.exec("COMMIT");
   } catch (e) {

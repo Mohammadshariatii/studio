@@ -1,7 +1,13 @@
 // قاعده‌های قیمت فروش. همه‌ی مبالغ تومان و عدد صحیح‌اند.
 
-import type { Margin, PricingSettings, SaleRounding } from "./model.ts";
-import type { SalePricing } from "./studio.ts";
+import type { Margin, MarginTier, PricingSettings, SaleRounding } from "./model.ts";
+import type { AppliedMargin, SalePricing } from "./studio.ts";
+
+/** سودی که کاربر برای کالا یا دسته گذاشته؛ اگر هیچ‌کدام نیست، پله‌ها. */
+export type MarginChoice =
+  | { source: "product"; margin: Margin }
+  | { source: "category"; margin: Margin }
+  | { source: "tier" };
 
 /** درصدی (به صدم درصد) از یک مبلغ، رو به بالا به تومان، تا سود هیچ‌وقت کمتر از درصد نشود. */
 export function percentOf(toman: number, bp: number): number {
@@ -26,19 +32,51 @@ export function roundUpSalePrice(toman: number, pattern: SaleRounding): number {
   throw new Error("unreachable");
 }
 
-/** از قیمت روش تا قیمت فروش: هزینه‌های جانبی، سود، و رُند کردن رو به بالا. */
-export function priceSale(routePrice: number, margin: Margin, settings: PricingSettings): SalePricing {
+/** پله‌ای که قیمت تمام‌شده در آن است؛ مرز هر پله جزو همان پله است. */
+export function tierFor(landedCost: number, tiers: MarginTier[]): MarginTier {
+  const tier = tiers.find((t) => t.upToToman === null || landedCost <= t.upToToman);
+  if (!tier) throw new Error("پله‌ی آخر باید بی‌سقف باشد");
+  return tier;
+}
+
+/**
+ * از قیمت روش تا قیمت فروش: هزینه‌های جانبی، سود، و رُند کردن رو به بالا.
+ * سود اختصاصی کالا همان است که کاربر نوشته. سود دسته و پله‌ها سود اضافه‌ی تخفیف و کف سود می‌گیرند.
+ */
+export function priceSale(
+  routePrice: number,
+  choice: MarginChoice,
+  discounted: boolean,
+  settings: PricingSettings,
+): SalePricing {
   const sideCosts = {
     fixed: settings.fixedSideCostToman,
     riskReserve: percentOf(routePrice, settings.riskReserveBp),
   };
   const landedCost = routePrice + sideCosts.fixed + sideCosts.riskReserve;
-  const beforeRounding = landedCost + percentOf(landedCost, margin.percentBp) + margin.fixedToman;
+
+  const tier = choice.source === "tier" ? tierFor(landedCost, settings.marginTiers) : undefined;
+  const base: Margin =
+    choice.source === "tier" ? { percentBp: tier!.percentBp, fixedToman: 0 } : choice.margin;
+  const byRule = choice.source !== "product";
+  const discountExtraBp = byRule && discounted ? settings.discountExtraBp : 0;
+  const markup = percentOf(landedCost, base.percentBp + discountExtraBp) + base.fixedToman;
+  const floorApplied = byRule && markup < settings.minProfitToman;
+
+  const beforeRounding = landedCost + (floorApplied ? settings.minProfitToman : markup);
   const salePrice = roundUpSalePrice(beforeRounding, settings.saleRounding);
   const profit = salePrice - landedCost;
+  const margin: AppliedMargin = {
+    source: choice.source,
+    ...base,
+    discountExtraBp,
+    floorApplied,
+    ...(tier ? { tier } : {}),
+  };
   return {
     sideCosts,
     landedCost,
+    margin,
     salePrice,
     profit,
     realMarginPercent: (profit / salePrice) * 100,

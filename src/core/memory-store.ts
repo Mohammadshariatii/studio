@@ -10,13 +10,15 @@ export function createMemoryStore(): StudioStore {
   let settings = structuredClone(seedSettings);
 
   return {
-    getSettings: () => ({ ...settings }),
+    getSettings: () => structuredClone(settings),
     saveSettings(next) {
-      settings = { ...next };
+      settings = structuredClone(next);
     },
     saveCategoryMargin(categoryId, margin) {
       const c = categories.find((x) => x.id === categoryId);
-      if (c) c.margin = { ...margin };
+      if (!c) return;
+      if (margin) c.margin = { ...margin };
+      else delete c.margin;
     },
     listRoutes: () => routes,
     listCategories: () => categories,

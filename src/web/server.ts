@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { createStudio } from "../core/studio.ts";
+import { createStudio, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
 import { renderPage, renderResults, type FormValues, type PageState } from "./page.ts";
@@ -34,6 +34,7 @@ const emptyValues: FormValues = {
   weightKg: "",
   marginPercent: "",
   marginFixedToman: "",
+  discounted: false,
 };
 
 createServer(async (req, res) => {
@@ -68,6 +69,9 @@ createServer(async (req, res) => {
             fixedSideCostToman: form.get("fixedSideCostToman") ?? "",
             riskReservePercent: form.get("riskReservePercent") ?? "",
             ...(rounding === null ? {} : { saleRounding: rounding }),
+            minProfitToman: form.get("minProfitToman") ?? "",
+            discountExtraPercent: form.get("discountExtraPercent") ?? "",
+            ...readTiers(form),
           });
         } else {
           studio.setCategoryMargin(form.get("categoryId") ?? "", {
@@ -86,7 +90,7 @@ createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/results") {
       const values = readPriceForm(await readBody(req));
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(renderResults(priceForm(values)));
+      res.end(renderResults({ ...priceForm(values), settings: studio.getSettings() }));
       return;
     }
 
@@ -121,7 +125,16 @@ function readPriceForm(body: string): FormValues {
     weightKg: form.get("weightKg") ?? "",
     marginPercent: form.get("marginPercent") ?? "",
     marginFixedToman: form.get("marginFixedToman") ?? "",
+    discounted: form.get("discounted") === "on",
   };
+}
+
+/** پله‌های سود فرم تنظیمات؛ اگر فرم پله ندارد، پله‌ها عوض نمی‌شوند. */
+function readTiers(form: URLSearchParams): Pick<SettingsInput, "marginTiers"> {
+  const upTo = form.getAll("tierUpTo");
+  const percent = form.getAll("tierPercent");
+  if (percent.length === 0) return {};
+  return { marginTiers: percent.map((p, i) => ({ upToToman: upTo[i] ?? "", percent: p })) };
 }
 
 /** فرم قیمت‌گذاری را حساب می‌کند؛ خطای ورودی کاربر به پیام تبدیل می‌شود. */

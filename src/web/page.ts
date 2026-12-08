@@ -1,5 +1,5 @@
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
-import type { PriceInput, RoutePricing, RouteRateStatus } from "../core/studio.ts";
+import type { AppliedMargin, PriceInput, RoutePricing, RouteRateStatus } from "../core/studio.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const percentFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
@@ -51,7 +51,7 @@ export function renderPage(state: PageState): string {
   const options = state.categories
     .map((c) => {
       const weight = c.defaultWeightGrams
-        ? ` (پیش‌فرض ${tomanFormat.format(c.defaultWeightGrams / 1000)} کیلو)`
+        ? ` (پیش‌فرض ${percentFormat.format(c.defaultWeightGrams / 1000)} کیلو)`
         : "";
       const selected = c.id === v.categoryId ? " selected" : "";
       return `<option value="${escapeHtml(c.id)}"${selected}>${escapeHtml(c.name + weight)}</option>`;
@@ -104,6 +104,11 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .radio { display: flex; gap: 16px; margin: 4px 0; color: var(--text); }
 .radio label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 1rem; }
 .radio input { width: auto; }
+.check { display: flex; gap: 8px; align-items: center; margin: 12px 0 0; color: var(--text); font-size: 1rem; }
+.check input { width: auto; margin: 0; }
+.tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tiers label { margin: 8px 0 4px; }
+.note { color: var(--muted); font-size: .8rem; }
 .ok { color: var(--accent); font-weight: 700; }
 .total { font-weight: 700; font-size: 1.15rem; }
 .total span:last-child { color: var(--accent); }
@@ -134,8 +139,10 @@ ${renderRateBanner(state)}
   <label for="weightKg">وزن (کیلو، اختیاری)</label>
   <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن پیش‌فرض دسته">
 
+  <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
+
   <details${v.marginPercent || v.marginFixedToman ? " open" : ""}>
-    <summary>سود همین کالا (خالی = پیش‌فرض دسته)</summary>
+    <summary>سود همین کالا (خالی = سود دسته یا پله‌ها)</summary>
     <label for="marginPercent">درصد سود روی قیمت تمام‌شده</label>
     <input id="marginPercent" name="marginPercent" inputmode="decimal" value="${escapeHtml(v.marginPercent)}" placeholder="مثلاً ۲۵">
     <label for="marginFixedToman">سود ثابت (تومان)</label>
@@ -158,9 +165,9 @@ ${renderSettings(state)}
 }
 
 /** نتیجه‌ی قیمت‌گذاری (یا خطا)؛ در حالت سریع جداگانه هم فرستاده می‌شود. */
-export function renderResults(state: Pick<PageState, "routes" | "error">): string {
+export function renderResults(state: Pick<PageState, "routes" | "error" | "settings">): string {
   if (state.error) return `<p class="card error">${escapeHtml(state.error)}</p>`;
-  return (state.routes ?? []).map(renderRoute).join("");
+  return (state.routes ?? []).map((r) => renderRoute(r, state.settings)).join("");
 }
 
 // حالت سریع: جواب هم‌زمان با تایپ، و یادآوری آخرین دسته روی همین دستگاه.
@@ -238,16 +245,35 @@ function renderSettings(state: PageState): string {
     .map(
       (c) => `<form class="inline-form" method="post" action="/category-margin">
       <input type="hidden" name="categoryId" value="${escapeHtml(c.id)}">
-      <div><label>${escapeHtml(c.name)}: درصد</label><input name="percent" inputmode="decimal" value="${bpToInput(c.margin.percentBp)}"></div>
-      <div><label>سود ثابت (تومان)</label><input name="fixedToman" inputmode="numeric" value="${c.margin.fixedToman}"></div>
+      <div><label>${escapeHtml(c.name)}: درصد</label><input name="percent" inputmode="decimal" value="${c.margin ? bpToInput(c.margin.percentBp) : ""}" placeholder="پله‌ها"></div>
+      <div><label>سود ثابت (تومان)</label><input name="fixedToman" inputmode="numeric" value="${c.margin ? c.margin.fixedToman : ""}"></div>
       <button type="submit">ثبت</button>
     </form>`,
     )
+    .join("");
+  const tierRows = s.marginTiers
+    .map((t, i) => {
+      const last = t.upToToman === null;
+      const from = i === 0 ? "" : `بالای ${millions(s.marginTiers[i - 1]!.upToToman!)}`;
+      const upTo = last
+        ? `<input type="hidden" name="tierUpTo" value=""><input disabled value="بی‌سقف" aria-label="سقف پله‌ی آخر">`
+        : `<input name="tierUpTo" inputmode="numeric" value="${t.upToToman}" aria-label="سقف پله‌ی ${i + 1}">`;
+      return `<div><label>پله‌ی ${i + 1}${from ? ` (${from})` : ""}: سقف قیمت تمام‌شده</label>${upTo}</div>
+      <div><label>درصد سود</label><input name="tierPercent" inputmode="decimal" value="${bpToInput(t.percentBp)}" aria-label="درصد سود پله‌ی ${i + 1}"></div>`;
+    })
     .join("");
   return `<section class="card" id="settings">
   <h2>تنظیمات قیمت‌گذاری</h2>
   ${state.settingsMessage ? `<p class="${state.settingsMessage.ok ? "ok" : "error"}">${escapeHtml(state.settingsMessage.text)}</p>` : ""}
   <form method="post" action="/settings" style="padding:0;border:0;background:none;margin:0">
+    <label>پله‌های سود (درصد روی قیمت تمام‌شده)</label>
+    <div class="tiers">${tierRows}</div>
+    <div class="hint">کالای ارزان درصد بیشتر، کالای گران درصد کمتر. مرز هر پله جزو همان پله است.</div>
+    <label for="minProfitToman">کف سود هر کالا (تومان)</label>
+    <input id="minProfitToman" name="minProfitToman" inputmode="numeric" value="${s.minProfitToman}">
+    <div class="hint">سود هیچ کالایی کمتر از این نمی‌شود؛ مگر سودی که برای همان کالا دستی نوشتی.</div>
+    <label for="discountExtraPercent">سود اضافه‌ی کالای تخفیف‌خورده (واحد درصد)</label>
+    <input id="discountExtraPercent" name="discountExtraPercent" inputmode="decimal" value="${bpToInput(s.discountExtraBp)}">
     <label for="fixedSideCostToman">هزینه‌ی ثابت جانبی هر کالا (تومان)</label>
     <input id="fixedSideCostToman" name="fixedSideCostToman" inputmode="numeric" value="${s.fixedSideCostToman}">
     <div class="hint">مثل بسته‌بندی. به قیمت تمام‌شده اضافه می‌شود.</div>
@@ -262,19 +288,37 @@ function renderSettings(state: PageState): string {
     <button type="submit">ثبت تنظیمات</button>
   </form>
   <details>
-    <summary>سود پیش‌فرض هر دسته (درصد روی قیمت تمام‌شده + مبلغ ثابت)</summary>
+    <summary>سود مخصوص هر دسته (خالی = پله‌ها)</summary>
+    <p class="note">اگر برای دسته‌ای درصد یا مبلغ بنویسی، آن دسته از پله‌ها پیروی نمی‌کند. کف سود و سود تخفیف روی آن هم هست.</p>
     ${categoryRows}
   </details>
 </section>`;
 }
 
-function renderMargin(r: RoutePricing): string {
-  const parts = [`${bpToPercent(r.margin.percentBp)}٪`];
-  if (r.margin.fixedToman) parts.push(`${tomanFormat.format(r.margin.fixedToman)} تومان`);
-  return `${parts.join(" + ")} ${r.margin.isCategoryDefault ? "(پیش‌فرض دسته)" : "(مخصوص همین کالا)"}`;
+const millions = (toman: number) => `${percentFormat.format(toman / 1_000_000)} میلیون`;
+
+/** سودی که به کار رفت و از کجا آمد، مثل «۱۷٪ (پله‌ی بالای ۸ میلیون) + ۵٪ تخفیف». */
+function renderMargin(m: AppliedMargin, settings: PricingSettings): string {
+  const parts = [`${bpToPercent(m.percentBp)}٪`];
+  if (m.fixedToman) parts.push(`${tomanFormat.format(m.fixedToman)} تومان`);
+  if (m.discountExtraBp) parts.push(`${bpToPercent(m.discountExtraBp)}٪ تخفیف`);
+  let source = "سود همین کالا";
+  if (m.source === "category") source = "سود دسته";
+  if (m.source === "tier" && m.tier) {
+    const i = settings.marginTiers.findIndex((t) => t.upToToman === m.tier!.upToToman);
+    const prev = settings.marginTiers[i - 1]?.upToToman;
+    source =
+      m.tier.upToToman === null
+        ? `پله‌ی بالای ${millions(prev ?? 0)}`
+        : `پله‌ی تا ${millions(m.tier.upToToman)}`;
+  }
+  const text = `${parts.join(" + ")} (${source})`;
+  return m.floorApplied
+    ? `<s>${text}</s> کف سود ${tomanFormat.format(settings.minProfitToman)} تومان`
+    : text;
 }
 
-function renderRoute(r: RoutePricing): string {
+function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const rows: [string, string][] = [
     [
       "نرخ روش",
@@ -294,14 +338,14 @@ function renderRoute(r: RoutePricing): string {
     rows.push(["هزینه‌ی ثابت جانبی", money(sale.sideCosts.fixed)]);
     rows.push(["ذخیره‌ی ریسک", money(sale.sideCosts.riskReserve)]);
     rows.push(["قیمت تمام‌شده", money(sale.landedCost)]);
+    rows.push(["سود", renderMargin(sale.margin, settings)]);
   }
-  rows.push(["سود", renderMargin(r)]);
   if (sale?.roundingGain) rows.push(["رُند کردن", `+${money(sale.roundingGain)}`]);
 
   const hero = !sale
     ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
     : `<div class="hero"><span>قیمت فروش</span><strong>${money(sale.salePrice)}</strong></div>
-  <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${percentFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b></p>`;
+  <p class="sub">قیمت تمام‌شده <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b> · حاشیه‌ی سود واقعی <b>${percentFormat.format(Math.round(sale.realMarginPercent * 10) / 10)}٪</b>${sale.margin.floorApplied ? " · <b>کف سود</b>" : ""}</p>`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}

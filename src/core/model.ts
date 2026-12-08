@@ -11,8 +11,8 @@ export interface Category {
   name: string;
   /** وزن پیش‌فرض به گرم؛ برای دسته‌های دانه‌ای و استعلامی ممکن است نباشد. */
   defaultWeightGrams?: number;
-  /** حاشیه‌ی سود پیش‌فرض دسته. */
-  margin: Margin;
+  /** سود مخصوص این دسته؛ اگر نیست، سود از پله‌های قیمت می‌آید. */
+  margin?: Margin;
 }
 
 /**
@@ -30,6 +30,15 @@ export type SaleRounding = (typeof SALE_ROUNDINGS)[number];
 export const isSaleRounding = (v: unknown): v is SaleRounding =>
   SALE_ROUNDINGS.includes(v as SaleRounding);
 
+/**
+ * یک پله‌ی سود: کالایی که قیمت تمام‌شده‌اش تا این سقف است، این درصد سود می‌گیرد.
+ * سقف پله‌ی آخر null است (بی‌سقف).
+ */
+export interface MarginTier {
+  upToToman: number | null;
+  percentBp: number;
+}
+
 /** تنظیمات کلی قیمت‌گذاری. */
 export interface PricingSettings {
   /** هزینه‌ی ثابت جانبی هر کالا (مثلاً بسته‌بندی)، تومان. */
@@ -37,6 +46,12 @@ export interface PricingSettings {
   /** ذخیره‌ی ریسک، صدم درصد روی قیمت روش. */
   riskReserveBp: number;
   saleRounding: SaleRounding;
+  /** پله‌های سود، از ارزان به گران؛ پله‌ی آخر بی‌سقف است. */
+  marginTiers: MarginTier[];
+  /** کف سود: سود هر کالا (با سود دسته یا پله‌ها) کمتر از این نمی‌شود، تومان. */
+  minProfitToman: number;
+  /** سود اضافه برای کالای تخفیف‌خورده، صدم درصد. */
+  discountExtraBp: number;
 }
 
 export interface PurchaseRoute {
@@ -61,7 +76,8 @@ export interface RouteRate {
 export interface StudioStore {
   getSettings(): PricingSettings;
   saveSettings(settings: PricingSettings): void;
-  saveCategoryMargin(categoryId: string, margin: Margin): void;
+  /** null یعنی سود مخصوص دسته پاک شود و پله‌ها به کار بروند. */
+  saveCategoryMargin(categoryId: string, margin: Margin | null): void;
   listRoutes(): PurchaseRoute[];
   listCategories(): Category[];
   /** آخرین نرخ روش در تاریخ داده‌شده یا پیش از آن. */

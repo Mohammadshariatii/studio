@@ -1,8 +1,14 @@
-import { isSaleRounding, type Margin, type RouteRate, type StudioStore } from "./model.ts";
+import {
+  isSaleRounding,
+  type Margin,
+  type MarginTier,
+  type RouteRate,
+  type StudioStore,
+} from "./model.ts";
 import { toMinorUnits } from "./numbers.ts";
 import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
-import { priceSale } from "./pricing.ts";
+import { priceSale, type MarginChoice } from "./pricing.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -15,10 +21,12 @@ export interface PriceInput {
   categoryId: string;
   /** وزن به کیلو، همان‌طور که کاربر تایپ کرده؛ اگر خالی است، وزن پیش‌فرض دسته. */
   weightKg?: string;
-  /** درصد سود روی قیمت تمام‌شده برای همین کالا؛ خالی = پیش‌فرض دسته. */
+  /** درصد سود روی قیمت تمام‌شده برای همین کالا؛ خالی = سود دسته یا پله‌ها. */
   marginPercent?: string;
-  /** سود ثابت (تومان) برای همین کالا؛ خالی = پیش‌فرض دسته. */
+  /** سود ثابت (تومان) برای همین کالا؛ خالی = سود دسته یا پله‌ها. */
   marginFixedToman?: string;
+  /** کالا تخفیف خورده؛ سود دسته یا پله‌ها به‌اندازه‌ی «سود اضافه‌ی تخفیف» بیشتر می‌شود. */
+  discounted?: boolean;
 }
 
 /** تغییر تنظیمات قیمت‌گذاری، همان‌طور که کاربر تایپ کرده؛ فیلدهای نیامده عوض نمی‌شوند. */
@@ -27,6 +35,10 @@ export interface SettingsInput {
   riskReservePercent?: string;
   /** «490-990» یا «990»؛ هر مقدار دیگر خطای کاربر است. */
   saleRounding?: string;
+  /** پله‌های سود، از ارزان به گران؛ سقف پله‌ی آخر خالی است. */
+  marginTiers?: { upToToman: string; percent: string }[];
+  minProfitToman?: string;
+  discountExtraPercent?: string;
 }
 
 const blank = (s: string | undefined): s is undefined => !s?.trim();
@@ -50,8 +62,6 @@ export interface RoutePricing {
   awaitingShippingQuote: boolean;
   /** قیمت تمام‌شده و قیمت فروش؛ تا قیمت روش معلوم نیست (کرایه‌ی استعلامی) null. */
   sale: SalePricing | null;
-  /** حاشیه‌ی سودی که به کار رفت، و اینکه پیش‌فرض دسته بود یا مخصوص همین کالا. */
-  margin: Margin & { isCategoryDefault: boolean };
   warnings: PricingWarning[];
 }
 
@@ -60,6 +70,8 @@ export interface SalePricing {
   sideCosts: { fixed: number; riskReserve: number };
   /** قیمت تمام‌شده = قیمت روش + هزینه‌های جانبی. */
   landedCost: number;
+  /** سودی که به کار رفت و از کجا آمد. */
+  margin: AppliedMargin;
   /** قیمت فروش تک‌فروشی، رُندشده رو به بالا طبق الگوی تنظیمات. */
   salePrice: number;
   /** سود = قیمت فروش − قیمت تمام‌شده. */
@@ -68,6 +80,20 @@ export interface SalePricing {
   realMarginPercent: number;
   /** مبلغی که رُند کردن قیمت فروش به سود اضافه کرده. */
   roundingGain: number;
+}
+
+/**
+ * سودی که برای یک کالا به کار رفت.
+ * source: «product» سود همین کالا، «category» سود دسته، «tier» پله‌ی قیمت.
+ */
+export interface AppliedMargin extends Margin {
+  source: MarginChoice["source"];
+  /** سود اضافه‌ی تخفیف که روی درصد آمد؛ برای سود همین کالا همیشه صفر. */
+  discountExtraBp: number;
+  /** سود حساب‌شده کمتر از کف سود بود و کف سود جایش را گرفت. */
+  floorApplied: boolean;
+  /** پله‌ای که به کار رفت، فقط وقتی source برابر «tier» است. */
+  tier?: MarginTier;
 }
 
 /** هشدار ساخت‌یافته‌ی قیمت‌گذاری، با شدت و متن فارسی آماده‌ی نمایش. */
@@ -112,18 +138,30 @@ export function createStudio({ store, clock }: StudioDeps) {
           ? current.riskReserveBp
           : toMinorUnits(input.riskReservePercent, 2),
         saleRounding: isSaleRounding(input.saleRounding) ? input.saleRounding : current.saleRounding,
+        marginTiers: input.marginTiers ? parseTiers(input.marginTiers) : current.marginTiers,
+        minProfitToman: blank(input.minProfitToman)
+          ? current.minProfitToman
+          : toMinorUnits(input.minProfitToman, 0),
+        discountExtraBp: blank(input.discountExtraPercent)
+          ? current.discountExtraBp
+          : toMinorUnits(input.discountExtraPercent, 2),
       });
     },
 
-    /** حاشیه‌ی سود پیش‌فرض یک دسته را عوض می‌کند. */
+    /** سود مخصوص یک دسته را عوض می‌کند؛ اگر هر دو خانه خالی است، دسته به پله‌ها برمی‌گردد. */
     setCategoryMargin(categoryId: string, input: { percent: string; fixedToman: string }) {
       if (!store.listCategories().some((c) => c.id === categoryId)) {
         throw new UserError(`دسته‌ی ناشناخته: ${categoryId}`);
       }
-      store.saveCategoryMargin(categoryId, {
-        percentBp: toMinorUnits(input.percent, 2),
-        fixedToman: toMinorUnits(input.fixedToman, 0),
-      });
+      store.saveCategoryMargin(
+        categoryId,
+        blank(input.percent) && blank(input.fixedToman)
+          ? null
+          : {
+              percentBp: blank(input.percent) ? 0 : toMinorUnits(input.percent, 2),
+              fixedToman: blank(input.fixedToman) ? 0 : toMinorUnits(input.fixedToman, 0),
+            },
+      );
     },
 
     /** آخرین نرخ هر روش فعال و سن آن به روز (به وقت تهران). */
@@ -164,14 +202,18 @@ export function createStudio({ store, clock }: StudioDeps) {
       const category = store.listCategories().find((c) => c.id === input.categoryId);
       if (!category) throw new UserError(`دسته‌ی ناشناخته: ${input.categoryId}`);
       const settings = store.getSettings();
-      const margin: Margin = {
-        percentBp: blank(input.marginPercent)
-          ? category.margin.percentBp
-          : toMinorUnits(input.marginPercent, 2),
-        fixedToman: blank(input.marginFixedToman)
-          ? category.margin.fixedToman
-          : toMinorUnits(input.marginFixedToman, 0),
-      };
+      const ownMargin = !blank(input.marginPercent) || !blank(input.marginFixedToman);
+      const choice: MarginChoice = ownMargin
+        ? {
+            source: "product",
+            margin: {
+              percentBp: blank(input.marginPercent) ? 0 : toMinorUnits(input.marginPercent, 2),
+              fixedToman: blank(input.marginFixedToman) ? 0 : toMinorUnits(input.marginFixedToman, 0),
+            },
+          }
+        : category.margin
+          ? { source: "category", margin: category.margin }
+          : { source: "tier" };
       const weightGrams = input.weightKg?.trim()
         ? toMinorUnits(input.weightKg, 3)
         : category.defaultWeightGrams;
@@ -193,10 +235,6 @@ export function createStudio({ store, clock }: StudioDeps) {
             routeName: route.name,
             routeRate: { toman: rate.toman, date: rate.date },
             goodsToman: toWholeToman(goodsMilli),
-            margin: {
-              ...margin,
-              isCategoryDefault: blank(input.marginPercent) && blank(input.marginFixedToman),
-            },
             warnings: [staleRateWarning(rate.date, today)].filter((w) => w !== undefined),
           };
           if (tariff.kind === "quote") {
@@ -222,12 +260,33 @@ export function createStudio({ store, clock }: StudioDeps) {
             shippingFee: toWholeToman(shippingMilli),
             routePrice,
             awaitingShippingQuote: false,
-            sale: priceSale(routePrice, margin, settings),
+            sale: priceSale(routePrice, choice, input.discounted ?? false, settings),
           };
         });
       return { routes };
     },
   };
+}
+
+/** پله‌های تایپ‌شده را می‌خواند: سقف‌ها صعودی، و پله‌ی آخر بی‌سقف. */
+function parseTiers(raw: { upToToman: string; percent: string }[]): MarginTier[] {
+  if (raw.length === 0) throw new UserError("دست‌کم یک پله‌ی سود لازم است.");
+  const tiers = raw.map((t, i) => {
+    const last = i === raw.length - 1;
+    if (last !== blank(t.upToToman)) {
+      throw new UserError("فقط سقف پله‌ی آخر خالی می‌ماند؛ بقیه‌ی پله‌ها سقف لازم دارند.");
+    }
+    return {
+      upToToman: last ? null : toMinorUnits(t.upToToman, 0),
+      percentBp: toMinorUnits(t.percent, 2),
+    };
+  });
+  for (let i = 1; i < tiers.length - 1; i++) {
+    if (tiers[i]!.upToToman! <= tiers[i - 1]!.upToToman!) {
+      throw new UserError("سقف هر پله باید از پله‌ی قبلی بیشتر باشد.");
+    }
+  }
+  return tiers;
 }
 
 function staleRateWarning(rateDate: string, today: string): PricingWarning | undefined {
