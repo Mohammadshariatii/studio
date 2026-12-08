@@ -1,0 +1,23 @@
+# وابستگی‌ها و خروجی ساخت
+node_modules/
+dist/
+coverage/
+
+# داده‌های واقعی کاربر (پشتیبانشان در iCloud Drive است)
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backups/
+
+# رمزها و تنظیمات محلی
+.env
+.env.*
+.claude/settings.local.json
+
+# فایل‌های سیستم
+.DS_Store
+*.log
