@@ -7,7 +7,9 @@ import type { Category, PricingSettings, PurchaseRoute, RouteRate } from "./mode
 export const seedCategories: Category[] = [
   { id: "tshirt", name: "تیشرت", defaultWeightGrams: 200 },
   { id: "knit", name: "بافت و ژاکت", defaultWeightGrams: 500 },
-  { id: "jeans", name: "جین", defaultWeightGrams: 600 },
+  { id: "jeans", name: "جین و شلوار", defaultWeightGrams: 600 },
+  // گرمکن (Eşofman Altı) و جاگر نخی/پنبه‌ای سبک‌تر از جین است (۱۹ آذر ۱۴۰۵).
+  { id: "sweatpants", name: "گرمکن و شلوار اسلش", defaultWeightGrams: 450 },
   { id: "jacket", name: "کاپشن سبک", defaultWeightGrams: 600 },
   { id: "puffer", name: "کاپشن پفی و پالتو", defaultWeightGrams: 1000 },
   { id: "shoes", name: "کفش و اسنیکر معمولی" },
@@ -37,6 +39,7 @@ export const seedRoutes: PurchaseRoute[] = [
       tshirt: perKg,
       knit: perKg,
       jeans: perKg,
+      sweatpants: perKg,
       jacket: perKg,
       puffer: perKg,
       shoes: { kind: "per-item", tomanPerItem: 650_000 },

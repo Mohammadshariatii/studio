@@ -190,7 +190,12 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     [["Kadın", "Giyim", "Hırka"], "knit"],
     [["Erkek", "Giyim", "Eşofman Üstü"], "knit"],
     [["Erkek", "Giyim", "Pantolon"], "jeans"],
-    [["Erkek", "Giyim", "Eşofman Altı"], "jeans"],
+    // «Eşofman Altı» گرمکن (شلوار اسلش) است، نه جین.
+    [["Erkek", "Giyim", "Eşofman Altı"], "sweatpants"],
+    [["Giyim", "Alt Giyim", "Eşofman", "Eşofman Altı"], "sweatpants"],
+    [["Kadın", "Giyim", "Eşofman Takımı"], "sweatpants"],
+    [["Erkek", "Giyim", "Eşofman"], "sweatpants"],
+    [["Erkek", "Giyim", "Jogger"], "sweatpants"],
     [["Kadın", "Giyim", "Etek"], "knit"],
     [["Erkek", "Giyim", "Yelek"], "jacket"],
     [["Kadın", "Giyim", "Trençkot"], "puffer"],
@@ -222,6 +227,9 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     ["Skechers", "Kadın Beyaz Spor Ayakkabı", "shoes"],
     ["Columbia", "Erkek Su Geçirmez Kar Botu", "boots"],
     ["Koton", "Kadın Kapüşonlu Şişme Mont", "puffer"],
+    ["U.S. Polo Assn.", "Erkek Taş Şardonlu Eşofman Altı 50313761-VR049", "sweatpants"],
+    ["Nike", "Erkek Polar Jogger Pantolon", "sweatpants"],
+    ["Adidas", "Erkek Siyah Eşofman Üstü", "knit"],
   ])("حدس دسته از عنوان: %s %s → %s", (brand, name, id) => {
     const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name, brand: { name: brand } })}</script>`;
     expect(readTrendyol(html, "").categoryId).toBe(id);

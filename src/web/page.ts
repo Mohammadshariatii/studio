@@ -159,6 +159,7 @@ const CATEGORY_LOOK: Record<string, { icon: string; hue: string }> = {
   tshirt: { icon: "shirt", hue: "--c-cloth" },
   knit: { icon: "shirt", hue: "--c-cloth" },
   jeans: { icon: "shirt", hue: "--c-cloth" },
+  sweatpants: { icon: "shirt", hue: "--c-cloth" },
   jacket: { icon: "coat", hue: "--c-coat" },
   puffer: { icon: "coat", hue: "--c-coat" },
   shoes: { icon: "shoe", hue: "--c-shoe" },

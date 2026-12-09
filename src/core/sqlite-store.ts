@@ -205,7 +205,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -217,6 +217,7 @@ function migrate(db: DatabaseSync) {
   migrateToV7(db);
   migrateToV8(db);
   migrateToV9(db);
+  migrateToV10(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -230,6 +231,41 @@ function rowToProduct(row: Record<string, unknown>): StoredProduct {
     input: JSON.parse(String(row.input)),
     saved: JSON.parse(String(row.saved)),
   };
+}
+
+/**
+ * نسخه‌ی ۱۰ (۱۹ آذر ۱۴۰۵): «Eşofman Altı» گرمکن است، نه جین.
+ * - دسته‌ی تازه‌ی «گرمکن و شلوار اسلش» درست بعد از جین.
+ * - اسم «جین» می‌شود «جین و شلوار» (شلوار پارچه‌ای هم همین‌جاست)، فقط اگر کاربر اسمش را عوض نکرده.
+ */
+function migrateToV10(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 10) return;
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE categories SET name = 'جین و شلوار' WHERE id = 'jeans' AND name = 'جین'").run();
+    db.prepare(
+      `INSERT OR IGNORE INTO categories (id, name, default_weight_grams, sort)
+       VALUES ('sweatpants', 'گرمکن و شلوار اسلش', 450, 0)`,
+    ).run();
+    if (db.prepare("SELECT 1 FROM routes WHERE id = 'intermediary-tr'").get()) {
+      db.prepare(
+        "INSERT OR IGNORE INTO tariffs (route_id, category_id, kind, toman) VALUES ('intermediary-tr', 'sweatpants', 'per-kg', 650000)",
+      ).run();
+    }
+    const ids = db
+      .prepare("SELECT id FROM categories WHERE id != 'sweatpants' ORDER BY sort")
+      .all()
+      .map((r) => String(r.id));
+    const at = ids.indexOf("jeans");
+    ids.splice(at < 0 ? ids.length : at + 1, 0, "sweatpants");
+    const setSort = db.prepare("UPDATE categories SET sort = ? WHERE id = ?");
+    ids.forEach((id, i) => setSort.run(i, id));
+    db.exec("PRAGMA user_version = 10");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /** نسخه‌ی ۹ (۱۸ آذر ۱۴۰۵): کالاهای ذخیره‌شده (ticket ۰۵). */

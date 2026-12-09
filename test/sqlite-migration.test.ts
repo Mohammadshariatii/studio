@@ -83,6 +83,37 @@ describe("migration پایگاه داده", () => {
     expect(r!.shippingFee).toBe(650_000);
   });
 
+  it("نسخه‌ی ۱۰: دسته‌ی «گرمکن و شلوار اسلش» بعد از جین، و اسم «جین و شلوار»", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      DELETE FROM tariffs WHERE category_id = 'sweatpants';
+      DELETE FROM categories WHERE id = 'sweatpants';
+      UPDATE categories SET name = 'جین' WHERE id = 'jeans';
+      PRAGMA user_version = 9;
+    `);
+    raw.close();
+
+    const migrated = createSqliteStore(path).listCategories();
+    const fresh = createSqliteStore(":memory:").listCategories();
+    expect(migrated.map((c) => c.id)).toEqual(fresh.map((c) => c.id));
+    expect(migrated.find((c) => c.id === "jeans")!.name).toBe("جین و شلوار");
+    expect(migrated.find((c) => c.id === "sweatpants")).toMatchObject({ name: "گرمکن و شلوار اسلش", defaultWeightGrams: 450 });
+    const studio = createStudio({ store: createSqliteStore(path), clock: () => new Date("2026-12-05T10:00:00+03:30") });
+    const [r] = studio.priceProduct({ sourcePrice: "838.33", categoryId: "sweatpants" }).routes;
+    expect(r!.shippingFee).toBe(292_500); // ۰٫۴۵ کیلو × ۶۵۰ هزار
+  });
+
+  it("اسمی که کاربر خودش برای جین گذاشته عوض نمی‌شود", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`DELETE FROM tariffs WHERE category_id = 'sweatpants'; DELETE FROM categories WHERE id = 'sweatpants'; UPDATE categories SET name = 'شلوار جین من' WHERE id = 'jeans'; PRAGMA user_version = 9;`);
+    raw.close();
+    expect(createSqliteStore(path).listCategories().find((c) => c.id === "jeans")!.name).toBe("شلوار جین من");
+  });
+
   it("پایگاه داده‌ی تازه دسته‌ها را به ترتیب داده‌ی اولیه دارد", () => {
     const fresh = createSqliteStore(":memory:").listCategories();
     expect(fresh.map((c) => c.id)).toEqual(seedCategories.map((c) => c.id));

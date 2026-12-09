@@ -105,7 +105,9 @@
     [/\bbot(u|lar)?\b|cizme|postal|bootie/, "boots"],
     [/ayakkabi|sneaker|loafer|babet|terlik|sandalet|espadril|makosen|stiletto/, "shoes"],
     [/canta/, "bag"],
-    [/\bjean|\bkot\b|pantolon|esofman alt|esofman takim|jogger|\bchino/, "jeans"],
+    // «Eşofman Altı/Takımı» و جاگر گرمکن‌اند، نه جین. «Eşofman Üstü» (بالاتنه) بافت است.
+    [/esofman(?! ?ustu)|jogger|sweatpant/, "sweatpants"],
+    [/\bjean|\bkot\b|pantolon|\bchino/, "jeans"],
     [/kazak|hirka|triko|suveter|sweat|\bpolar\b|kapusonlu|hoodie|gomlek|elbise|tulum|tunik|esofman|pijama|etek/, "knit"],
     [/t-shirt|tisort|\btshirt|polo yaka|atlet|\bbody\b|bluz|\bcrop\b|bustiyer|bralet|\bsort\b|tayt|mayo|bikini|ic camasir|sutyen/, "tshirt"],
     [/aksesuar|\btaki|kolye|kupe|bileklik|yuzuk|\bkemer\b|sapka|\bbere\b|atki|\bsal\b|eldiven|gozluk|cuzdan|kartlik|corap|kravat|\btoka\b/, "accessory"],
