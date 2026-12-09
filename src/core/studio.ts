@@ -11,6 +11,7 @@ import { toMinorUnits } from "./numbers.ts";
 import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
 import { capAtOriginal, priceSale, type MarginChoice } from "./pricing.ts";
+import { assessRoute, type Verdict } from "./verdict.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -33,6 +34,8 @@ export interface PriceInput {
   discounted?: boolean;
   /** قیمت خط‌خورده‌ی Trendyol (لیر)؛ برای «قیمت قبل» و درصد آف در پست. */
   originalPrice?: string;
+  /** قیمت موقت Trendyol (Flaş Ürün)؛ فقط در نظر استودیو گفته می‌شود. */
+  flash?: boolean;
 }
 
 /** کالایی که ذخیره یا ویرایش می‌شود. */
@@ -94,6 +97,8 @@ export interface RoutePricing {
    */
   beforeDiscount: { price: number; percentOff: number } | null;
   warnings: PricingWarning[];
+  /** «ارزش سفارش دارد؟»: نظر کوتاه استودیو با دلیل‌ها. */
+  verdict: Verdict;
 }
 
 export interface SalePricing {
@@ -346,7 +351,7 @@ export function createStudio({ store, clock }: StudioDeps) {
           ? weightFromVolume(toMinorUnits(input.volumeMl, 1))
           : category.defaultWeightGrams;
 
-      const routes: RoutePricing[] = store
+      const routes: Omit<RoutePricing, "verdict">[] = store
         .listRoutes()
         .filter((r) => r.active)
         .map((route) => {
@@ -440,7 +445,10 @@ export function createStudio({ store, clock }: StudioDeps) {
             beforeDiscount,
           };
         });
-      return { routes };
+      const flags = { flash: input.flash === true, discounted: input.discounted === true };
+      return {
+        routes: routes.map((r) => ({ ...r, verdict: assessRoute(r, settings, flags) })),
+      };
     },
   };
 }

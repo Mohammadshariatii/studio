@@ -290,6 +290,16 @@ summary { cursor: pointer; font-weight: 600; }
 .stat b { font-size: 1.05rem; }
 .stat.profit { background: var(--accent-soft); }
 .stat.profit b { color: var(--accent); }
+/* «ارزش سفارش دارد؟»: رنگ لبه و عنوان، نظر را در یک نگاه می‌گوید. */
+.verdict { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; border-inline-start: 5px solid var(--v); background: color-mix(in srgb, var(--v) 9%, var(--surface)); }
+.verdict-good { --v: var(--accent); }
+.verdict-ok { --v: var(--saffron); }
+.verdict-bad { --v: var(--bad); }
+.verdict-check { --v: var(--c-cloth); }
+.verdict-q { margin: 0; font-size: .78rem; color: var(--muted); font-weight: 600; }
+.verdict-title { margin: 0 0 6px; font-size: 1.1rem; font-weight: 800; color: color-mix(in srgb, var(--v) 70%, var(--text)); }
+.verdict ul { margin: 0; padding-inline-start: 18px; font-size: .88rem; }
+.verdict li { margin: 2px 0; }
 .post-line { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1.5px dashed var(--saffron); }
 .post-line s { opacity: .7; }
 .post-line.muted { color: var(--muted); border-color: var(--line); font-size: .85rem; }
@@ -381,6 +391,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
     <label for="note">یادداشت (رنگ، سایز، …)</label>
     <input id="note" name="note" value="${escapeHtml(v.note)}" placeholder="مثلاً مشکی، ۴۱">
     <input type="hidden" name="productId" value="${escapeHtml(v.productId)}">
+    ${v.flash ? `<input type="hidden" name="flash" value="1">` : ""}
     <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
   </div>
 
@@ -733,7 +744,13 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   </div>
   ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : r.originalGoodsToman !== null ? `<p class="post-line muted">برای پست: آف واقعی کمتر از ۵٪ است؛ ارزش گفتن به‌عنوان حراج ندارد.</p>` : ""}`
     : "";
-  const hero = ladder + stats;
+  const v = r.verdict;
+  const verdict = `<section class="verdict verdict-${v.level}" aria-label="ارزش سفارش دارد؟">
+    <p class="verdict-q">ارزش سفارش دارد؟</p>
+    <p class="verdict-title">${escapeHtml(v.title)}</p>
+    <ul>${v.reasons.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+  </section>`;
+  const hero = ladder + stats + verdict;
   return `<section class="card route">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}

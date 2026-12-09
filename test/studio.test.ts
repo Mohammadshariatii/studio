@@ -23,6 +23,63 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     return r;
   }
 
+  describe("ارزش سفارش دارد؟ (نظر استودیو)", () => {
+    const verdict = (input: Parameters<ReturnType<typeof studio>["priceProduct"]>[0], s = studio()) =>
+      intermediary(s.priceProduct(input)).verdict;
+
+    it("حراج بزرگ برند با سود خوب: سبز", () => {
+      // سویشرت U.S. Polo: ۶۹۲٫۵۳ لیر، قبل ۱٬۸۹۹٫۹۵؛ فروش ۶٬۹۹۰٬۰۰۰ در برابر ۱۲٬۳۳۰٬۰۰۰ = ۴۳٪ آف.
+      const v = verdict({ sourcePrice: "692.53", categoryId: "knit", originalPrice: "1899.95", discounted: true });
+      expect(v.level).toBe("good");
+      expect(v.title).toBe("ارزش سفارش و پست حراج دارد");
+      expect(v.reasons.join(" ")).toContain("۴۳٪");
+    });
+
+    it("تخفیف کوچک که برای مشتری آف نمی‌ماند: زرد، «قابل فروش، ولی حراج نیست»", () => {
+      const v = verdict({ sourcePrice: "1839.2", categoryId: "shoes", originalPrice: "2299", discounted: true });
+      expect(v.level).toBe("ok");
+      expect(v.title).toBe("قابل فروش، ولی حراج نیست");
+      expect(v.reasons.join(" ")).toContain("کمتر از ۵٪");
+    });
+
+    it("وقتی با کف سود از قیمت اصلی کالا گران‌تر می‌شود: قرمز", () => {
+      const v = verdict({ sourcePrice: "1839.2", categoryId: "shoes", originalPrice: "1900" });
+      expect(v.level).toBe("bad");
+      expect(v.title).toBe("نمی‌صرفد");
+    });
+
+    it("کالای عادی بدون تخفیف: زرد، با سود و سهم کرایه", () => {
+      const v = verdict({ sourcePrice: "1989.06", categoryId: "shoes" });
+      expect(v.level).toBe("ok");
+      expect(v.title).toBe("قابل فروش");
+      expect(v.reasons.join(" ")).toMatch(/سود تو/);
+    });
+
+    it("کرایه‌ی تخمینی یا نرخ قدیمی: «اول چک کن»", () => {
+      expect(verdict({ sourcePrice: "1500", categoryId: "cosmetics" }).level).toBe("check");
+      const stale = studio(() => new Date("2026-12-08T09:00:00+03:30"));
+      const v = verdict({ sourcePrice: "692.53", categoryId: "knit", originalPrice: "1899.95", discounted: true }, stale);
+      expect(v.level).toBe("check");
+      expect(v.title).toBe("اول نرخ امروز را وارد کن");
+    });
+
+    it("حراج بزرگ بدون تیک «تخفیف خورده»: یادآوری که سود بیشتری می‌شود گرفت", () => {
+      const v = verdict({ sourcePrice: "692.53", categoryId: "knit", originalPrice: "1899.95" });
+      expect(v.reasons.join(" ")).toContain("تیک «تخفیف خورده»");
+      const ticked = verdict({ sourcePrice: "692.53", categoryId: "knit", originalPrice: "1899.95", discounted: true });
+      expect(ticked.reasons.join(" ")).not.toContain("تیک «تخفیف خورده»");
+    });
+
+    it("قیمت موقت و کرایه‌ی سنگین در دلیل‌ها می‌آیند", () => {
+      const flash = verdict({ sourcePrice: "692.53", categoryId: "knit", originalPrice: "1899.95", discounted: true, flash: true });
+      expect(flash.reasons.join(" ")).toContain("قیمت موقت");
+      // تیشرت ارزان: کرایه ۱۳۰ هزار روی ۷۳۰ هزار مبلغ کالا = بیش از ۱۵٪ قیمت روش.
+      const cheap = verdict({ sourcePrice: "112.5", categoryId: "tshirt" });
+      expect(cheap.reasons.join(" ")).toContain("کرایه");
+      expect(cheap.reasons.join(" ")).toContain("گران‌تر از رقبا");
+    });
+  });
+
   describe("کالاهای ذخیره‌شده", () => {
     const route = "intermediary-tr";
     const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };

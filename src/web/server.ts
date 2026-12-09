@@ -75,6 +75,7 @@ const emptyValues: FormValues = {
   marginPercent: "",
   marginFixedToman: "",
   discounted: false,
+  flash: false,
   originalPrice: "",
   title: "",
   note: "",
@@ -312,6 +313,7 @@ function readPriceForm(body: string): FormValues {
     marginPercent: form.get("marginPercent") ?? "",
     marginFixedToman: form.get("marginFixedToman") ?? "",
     discounted: form.get("discounted") === "on",
+    flash: form.get("flash") === "1",
     originalPrice: form.get("originalPrice") ?? "",
     title: form.get("title") ?? "",
     note: form.get("note") ?? "",
@@ -368,6 +370,7 @@ function toProductInput(v: FormValues) {
   if (v.marginPercent) input.marginPercent = v.marginPercent;
   if (v.marginFixedToman) input.marginFixedToman = v.marginFixedToman;
   if (v.discounted) input.discounted = true;
+  if (v.flash) input.flash = true;
   if (v.originalPrice) input.originalPrice = v.originalPrice;
   return { input, title: v.title, link: v.link, note: v.note };
 }

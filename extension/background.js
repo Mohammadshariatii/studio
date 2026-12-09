@@ -25,6 +25,7 @@ chrome.action.onClicked.addListener(async (tab) => {
       for (const k of ["sourcePrice", "categoryId", "weightKg", "volumeMl", "originalPrice"]) {
         if (result[k]) params.set(k, result[k]);
       }
+      if (result.flash) params.set("flash", "1");
       const name = [result.brand, result.title].filter(Boolean).join(" ");
       if (name) params.set("title", name);
       note = describe(result);
