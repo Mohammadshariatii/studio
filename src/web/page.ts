@@ -290,6 +290,7 @@ summary { cursor: pointer; font-weight: 600; }
 .stat.profit b { color: var(--accent); }
 .post-line { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1.5px dashed var(--saffron); }
 .post-line s { opacity: .7; }
+.post-line.muted { color: var(--muted); border-color: var(--line); font-size: .85rem; }
 .sub { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
 .sub b { color: var(--text); }
 
@@ -689,7 +690,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
     <p class="stat"><span>برایت تمام می‌شود</span><b>${money(sale.landedCost)}</b></p>
     <p class="stat profit"><span>سود تو</span><b>${money(sale.profit)}</b></p>
   </div>
-  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`
+  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : r.originalGoodsToman !== null ? `<p class="post-line muted">برای پست: آف واقعی کمتر از ۵٪ است؛ ارزش گفتن به‌عنوان حراج ندارد.</p>` : ""}`
     : "";
   const hero = ladder + stats;
   return `<section class="card route">
