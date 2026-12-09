@@ -471,3 +471,19 @@ describe("رنگ‌های کالا (صفحه‌ی واقعی Pierre Cardin)", ()
     expect(readTrendyol("", "").facts?.colors).toBeUndefined();
   });
 });
+
+describe("برچسب «پایین‌ترین قیمت چند روز» خود Trendyol", () => {
+  const page = (tags: unknown[]) =>
+    `<script>window["__envoy__SHARED_PROPS"]=${JSON.stringify({
+      product: { name: "X", merchantListing: { winnerVariant: { price: { discountedPrice: { value: 1298 } }, tagDetails: tags } } },
+    })}</script>`;
+
+  it("روی فروشنده‌ی برنده خوانده می‌شود", () => {
+    const r = readTrendyol(page([{ tag: "eventdeal" }, { tag: "lowest_price_duration_10" }]), "");
+    expect(r.facts!.lowestPriceDays).toBe(10);
+  });
+
+  it("بدون برچسب، چیزی ادعا نمی‌شود", () => {
+    expect(readTrendyol(page([{ tag: "kirmizi_kampanya_urunu" }]), "").facts?.lowestPriceDays).toBeUndefined();
+  });
+});

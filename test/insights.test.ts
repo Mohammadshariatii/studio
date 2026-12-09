@@ -171,3 +171,56 @@ describe("رنگ پرطرفدار و پیشنهاد از نظر سود", () => {
     expect(f.colors).toEqual(colors);
   });
 });
+
+describe("تخفیف واقعی یا ظاهری", () => {
+  const d = (facts: ProductFacts, ctx: Parameters<typeof productInsights>[1]) => topic(productInsights(facts, ctx), "discount");
+
+  it("قبلاً ارزان‌تر هم بود: تخفیف ظاهری", () => {
+    const x = d({ lowestPriceDays: 10 }, { sourcePrice: 919.6, originalPrice: 2299, priceHistory: [{ daysAgo: 1, price: 1100 }, { daysAgo: 6, price: 850 }] })!;
+    expect(x.tone).toBe("warn");
+    expect(x.title).toBe("تخفیف ظاهری: قبلاً ارزان‌تر هم بود");
+    expect(x.detail).toContain("۶ روز پیش ۸۵۰ لیر");
+    expect(x.detail).toContain("تیک «تخفیف خورده» را نزن");
+  });
+
+  it("یک ماه همین قیمت: قیمت خط‌خورده همیشگی است", () => {
+    const x = d({}, { sourcePrice: 919.6, originalPrice: 2299, priceHistory: [{ daysAgo: 2, price: 919.6 }, { daysAgo: 35, price: 925 }] })!;
+    expect(x.tone).toBe("warn");
+    expect(x.title).toBe("تخفیف ظاهری: دست‌کم ۳۵ روز است همین قیمت است");
+  });
+
+  it("همین قیمت فقط چند روز پیش (شاید وسط همان حراج): ادعای ظاهری نمی‌شود", () => {
+    const x = d({ lowestPriceDays: 10 }, { sourcePrice: 919.6, originalPrice: 2299, priceHistory: [{ daysAgo: 3, price: 919.6 }] })!;
+    expect(x.tone).toBe("good");
+    expect(x.title).toBe("تخفیف واقعی: پایین‌ترین قیمت ۱۰ روز اخیر");
+  });
+
+  it("قبلاً گران‌تر بود: واقعاً ارزان‌تر شده", () => {
+    const x = d({}, { sourcePrice: 919.6, originalPrice: 2299, priceHistory: [{ daysAgo: 1, price: 2299 }] })!;
+    expect(x.tone).toBe("good");
+    expect(x.title).toBe("تخفیف واقعی: واقعاً ارزان‌تر شده");
+    expect(x.detail).toContain("دیروز ۲٬۲۹۹ لیر");
+    expect(x.detail).toContain("تیک «تخفیف خورده» را بزن");
+  });
+
+  it("بدون سابقه، برچسب خود Trendyol", () => {
+    const x = d({ lowestPriceDays: 10 }, { sourcePrice: 1298, originalPrice: 1475, priceHistory: [] })!;
+    expect(x.tone).toBe("good");
+    expect(x.title).toBe("تخفیف واقعی: پایین‌ترین قیمت ۱۰ روز اخیر");
+  });
+
+  it("بدون سابقه و بدون برچسب: سابقه ندارد", () => {
+    const x = d({}, { sourcePrice: 919.6, originalPrice: 2299, priceHistory: [] })!;
+    expect(x.tone).toBe("info");
+    expect(x.title).toBe("تخفیف: سابقه ندارد");
+  });
+
+  it("بدون قیمت خط‌خورده و بدون سابقه، حرفی نیست", () => {
+    expect(d({}, { sourcePrice: 919.6, priceHistory: [] })).toBeUndefined();
+  });
+
+  it("برچسب فقط عدد درست پذیرفته می‌شود", () => {
+    expect(parseProductFacts(JSON.stringify({ lowestPriceDays: 10 })).lowestPriceDays).toBe(10);
+    expect(parseProductFacts(JSON.stringify({ lowestPriceDays: -3 })).lowestPriceDays).toBeUndefined();
+  });
+});

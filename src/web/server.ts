@@ -283,6 +283,8 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     if (url.pathname !== "/") return notFound(res);
 
     const state: PageState = baseState();
+    // سابقه‌ی قیمت همین کالا (روزهای قبل)، برای «تخفیف واقعی یا ظاهری».
+    let priceHistory: { daysAgo: number; price: number }[] | undefined;
 
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));
@@ -307,6 +309,11 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       state.values.note = "";
       const note = url.searchParams.get("note");
       if (note) state.note = note;
+      // فقط قیمتی که افزونه از خود صفحه خوانده ثبت می‌شود، نه عددی که کاربر تایپ کرده.
+      if (state.values.link && state.values.sourcePrice) {
+        priceHistory = studio.priceHistory(state.values.link);
+        studio.notePrice(state.values.link, state.values.sourcePrice);
+      }
       // بدون دسته‌ی حدس‌زده، حساب نمی‌شود تا قیمت اشتباهِ مطمئن‌نما نشان داده نشود.
       if (state.values.sourcePrice && state.values.categoryId) {
         Object.assign(state, priceForm(state.values));
@@ -322,13 +329,16 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     // افزونه روی صفحه‌ی جست‌وجو یا حراج (نه صفحه‌ی کالا) فقط کارت‌ها را می‌فرستد.
     if (state.values.source) state.listing = guessSearchFilter(state.values.source);
     // نظر استودیو درباره‌ی کالا: فروشنده، تقاضا، سایز و برند مشابه ارزان‌تر.
-    if (state.values.facts || state.similar?.length) {
+    if (state.values.facts || state.similar?.length || priceHistory?.length) {
       const route = state.routes?.find((r) => r.sale) ?? state.routes?.[0];
       const insights = productInsights(parseProductFacts(state.values.facts || "{}"), {
         brand: state.values.brand,
         categoryId: state.values.categoryId,
         salePrice: route?.sale?.salePrice ?? null,
         similar: state.similar,
+        ...(priceHistory ? { priceHistory } : {}),
+        ...liraValue("sourcePrice", state.values.sourcePrice),
+        ...liraValue("originalPrice", state.values.originalPrice),
       });
       if (insights.length) state.insights = insights;
     }
@@ -502,4 +512,10 @@ function productsCsv(products: ReturnType<typeof studio.listProducts>): string {
     }),
   );
   return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
+/** قیمت لیر فرم به عدد؛ اگر خالی یا خراب است، هیچ. */
+function liraValue<K extends string>(key: K, raw: string | undefined): Partial<Record<K, number>> {
+  const n = Number((raw ?? "").trim());
+  return Number.isFinite(n) && n > 0 ? ({ [key]: n } as Record<K, number>) : {};
 }

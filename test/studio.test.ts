@@ -642,4 +642,32 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     });
 
   });
+
+  describe("سابقه‌ی قیمت هر کالا (برای تخفیف واقعی)", () => {
+    const link = "https://www.trendyol.com/pierre-cardin/siyah-sweatshirt-p-1206491489?boutiqueId=61";
+    const at = (iso: string) => () => new Date(iso);
+
+    it("قیمت روزهای قبل برمی‌گردد، نه امروز؛ هر روز یک قیمت (آخرین)", () => {
+      const store = makeStore();
+      createStudio({ store, clock: at("2026-12-01T10:00:00+03:30") }).notePrice(link, "1299.9");
+      const d3 = createStudio({ store, clock: at("2026-12-03T10:00:00+03:30") });
+      d3.notePrice(link, "1100");
+      d3.notePrice("https://www.trendyol.com/pierre-cardin/siyah-sweatshirt-p-1206491489", "999.5");
+      const d5 = createStudio({ store, clock: at("2026-12-05T10:00:00+03:30") });
+      expect(d5.priceHistory(link)).toEqual([
+        { daysAgo: 2, price: 999.5 },
+        { daysAgo: 4, price: 1299.9 },
+      ]);
+      d5.notePrice(link, "919.6");
+      expect(d5.priceHistory(link)).toHaveLength(2);
+    });
+
+    it("لینک بدون شناسه‌ی کالا یا قیمت خراب ثبت نمی‌شود", () => {
+      const s = studio();
+      s.notePrice("https://www.trendyol.com/sr?q=x", "100");
+      s.notePrice(link, "abc");
+      expect(s.priceHistory(link)).toEqual([]);
+      expect(s.priceHistory("https://www.trendyol.com/sr?q=x")).toEqual([]);
+    });
+  });
 });

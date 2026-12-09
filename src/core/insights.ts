@@ -25,6 +25,8 @@ export interface ProductFacts {
   complaints?: Complaint[];
   /** رنگ‌های کالا با قیمت به لیر؛ «popular» برچسب «Popüler» خود Trendyol است. */
   colors?: ColorOption[];
+  /** برچسب Trendyol: «پایین‌ترین قیمت N روز اخیر» روی فروشنده‌ی برنده. */
+  lowestPriceDays?: number;
 }
 
 interface ColorOption {
@@ -47,7 +49,7 @@ const COMPLAINT_TEXT: Record<Complaint, string> = {
 };
 
 export interface Insight {
-  topic: "seller" | "demand" | "age" | "size" | "color" | "complaints" | "stock" | "cheaper";
+  topic: "discount" | "seller" | "demand" | "age" | "size" | "color" | "complaints" | "stock" | "cheaper";
   tone: "good" | "info" | "warn";
   title: string;
   detail?: string;
@@ -110,6 +112,8 @@ export function parseProductFacts(json: string): ProductFacts {
     const known = r.complaints.filter((c): c is Complaint => typeof c === "string" && c in COMPLAINT_TEXT);
     if (known.length) f.complaints = [...new Set(known)];
   }
+  const lowest = int(r.lowestPriceDays, 365);
+  if (lowest) f.lowestPriceDays = lowest;
   if (Array.isArray(r.colors)) {
     const colors: ColorOption[] = [];
     for (const x of r.colors.slice(0, 20)) {
@@ -137,6 +141,8 @@ export function productInsights(
   ctx: InsightContext,
 ): Insight[] {
   const out: Insight[] = [];
+  const discount = discountInsight(facts, ctx);
+  if (discount) out.push(discount);
   const seller = sellerInsight(facts, ctx.brand);
   if (seller) out.push(seller);
   const demand = demandInsight(facts);
@@ -312,11 +318,81 @@ function colorInsight(f: ProductFacts): Insight | undefined {
   };
 }
 
+const ago = (days: number) => (days === 1 ? "دیروز" : `${fa.format(days)} روز پیش`);
+/** دو درصد تفاوت را «همان قیمت» حساب می‌کنیم (گرد کردن، کوپن کوچک). */
+const SAME_PRICE = 1.02;
+/** این‌قدر روز با همان قیمت یعنی قیمت خط‌خورده همیشگی است. */
+const LONG_SAME_DAYS = 30;
+
+/**
+ * تخفیف واقعی یا ظاهری. اول سابقه‌ی خود استودیو (قیمت روزهای قبل)، بعد برچسب
+ * «پایین‌ترین قیمت N روز» خود Trendyol. قیمت خط‌خورده را فروشنده می‌نویسد و به‌تنهایی دلیل نیست.
+ */
+function discountInsight(f: ProductFacts, ctx: InsightContext): Insight | undefined {
+  const now = ctx.sourcePrice;
+  if (!now) return undefined;
+  const claimed = !!ctx.originalPrice && ctx.originalPrice > now;
+  const history = ctx.priceHistory ?? [];
+  const lower = history.filter((h) => h.price * SAME_PRICE < now);
+  const higher = history.filter((h) => h.price > now * SAME_PRICE);
+  const latest = (list: typeof history) => list.reduce((a, b) => (b.daysAgo < a.daysAgo ? b : a));
+  if (lower.length) {
+    const best = lower.reduce((a, b) => (b.price < a.price ? b : a));
+    return {
+      topic: "discount",
+      tone: "warn",
+      title: claimed ? "تخفیف ظاهری: قبلاً ارزان‌تر هم بود" : "قبلاً ارزان‌تر هم بود",
+      detail: `${ago(best.daysAgo)} ${lira(best.price)} بود. تیک «تخفیف خورده» را نزن و در پست ادعای تخفیف نکن.`,
+    };
+  }
+  if (higher.length) {
+    const was = latest(higher);
+    return {
+      topic: "discount",
+      tone: "good",
+      title: "تخفیف واقعی: واقعاً ارزان‌تر شده",
+      detail: `${ago(was.daysAgo)} ${lira(was.price)} بود و حالا ${lira(now)} است. تیک «تخفیف خورده» را بزن.`,
+    };
+  }
+  // همه‌ی قیمت‌های قبلی همین قیمت‌اند. اگر تازه دیده شده، شاید وسط همان حراج بوده؛ پس فقط سابقه‌ی طولانی دلیل است.
+  const oldest = history.reduce((m, h) => Math.max(m, h.daysAgo), 0);
+  if (claimed && oldest >= LONG_SAME_DAYS) {
+    return {
+      topic: "discount",
+      tone: "warn",
+      title: `تخفیف ظاهری: دست‌کم ${fa.format(oldest)} روز است همین قیمت است`,
+      detail: "قیمت خط‌خورده همیشگی است. تیک «تخفیف خورده» را نزن و در پست ادعای تخفیف نکن.",
+    };
+  }
+  if (f.lowestPriceDays) {
+    return {
+      topic: "discount",
+      tone: "good",
+      title: `تخفیف واقعی: پایین‌ترین قیمت ${fa.format(f.lowestPriceDays)} روز اخیر`,
+      detail: "این را خود Trendyol می‌گوید. تیک «تخفیف خورده» را بزن.",
+    };
+  }
+  if (!claimed) return undefined;
+  return {
+    topic: "discount",
+    tone: "info",
+    title: history.length ? "تخفیف: هنوز معلوم نیست" : "تخفیف: سابقه ندارد",
+    detail: history.length
+      ? `از ${ago(oldest)} همین قیمت است؛ قیمت قبل از حراج را استودیو ندیده.`
+      : "قیمت خط‌خورده را خود فروشنده نوشته و استودیو هنوز قیمت قبلی این کالا را ندیده. از امروز هر بار که این کالا را با افزونه باز کنی، قیمتش ثبت می‌شود.",
+  };
+}
+
 /** از این کمتر صرفه‌جویی ارزش عوض کردن برند را ندارد. */
 const CHEAPER_SHARE = 0.1;
 
 interface InsightContext {
   brand?: string;
+  /** قیمت امروز کالا و قیمت خط‌خورده (لیر). */
+  sourcePrice?: number;
+  originalPrice?: number;
+  /** قیمت‌هایی که روزهای قبل برای همین کالا دیده شد. */
+  priceHistory?: { daysAgo: number; price: number }[];
   categoryId?: string;
   /** قیمت فروش خود کالا. */
   salePrice?: number | null;

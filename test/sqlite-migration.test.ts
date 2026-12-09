@@ -206,4 +206,15 @@ describe("migration پایگاه داده", () => {
     expect(r!.routePrice).toBeNull();
     expect(r!.sale).toBeNull();
   });
+
+  it("نسخه‌ی ۱۱: جدول سابقه‌ی قیمت کالاها", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec("DROP TABLE price_seen; PRAGMA user_version = 10;");
+    raw.close();
+    const store = createSqliteStore(path);
+    store.recordPriceSeen("123", "2026-12-01", 91960);
+    expect(store.listPriceSeen("123", 10)).toEqual([{ day: "2026-12-01", priceKurus: 91960 }]);
+  });
 });

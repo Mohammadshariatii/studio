@@ -172,6 +172,18 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     listProducts() {
       return db.prepare("SELECT * FROM products ORDER BY saved_at DESC, id DESC").all().map(rowToProduct);
     },
+    recordPriceSeen(key, day, priceKurus) {
+      db.prepare(
+        `INSERT INTO price_seen (product_key, day, price_kurus) VALUES (?, ?, ?)
+         ON CONFLICT (product_key, day) DO UPDATE SET price_kurus = excluded.price_kurus`,
+      ).run(key, day, priceKurus);
+    },
+    listPriceSeen(key, limit) {
+      return db
+        .prepare("SELECT day, price_kurus FROM price_seen WHERE product_key = ? ORDER BY day DESC LIMIT ?")
+        .all(key, limit)
+        .map((r) => ({ day: String(r.day), priceKurus: Number(r.price_kurus) }));
+    },
     close: () => db.close(),
   };
 }
@@ -205,7 +217,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -218,6 +230,7 @@ function migrate(db: DatabaseSync) {
   migrateToV8(db);
   migrateToV9(db);
   migrateToV10(db);
+  migrateToV11(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -231,6 +244,22 @@ function rowToProduct(row: Record<string, unknown>): StoredProduct {
     input: JSON.parse(String(row.input)),
     saved: JSON.parse(String(row.saved)),
   };
+}
+
+/** نسخه‌ی ۱۱ (۲۰ آذر ۱۴۰۵): قیمتی که هر روز برای هر کالای Trendyol دیده شد (تخفیف واقعی یا ظاهری). */
+function migrateToV11(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 11) return;
+  db.exec(`
+    BEGIN;
+    CREATE TABLE IF NOT EXISTS price_seen (
+      product_key TEXT NOT NULL,
+      day TEXT NOT NULL,
+      price_kurus INTEGER NOT NULL,
+      PRIMARY KEY (product_key, day)
+    );
+    PRAGMA user_version = 11;
+    COMMIT;
+  `);
 }
 
 /**

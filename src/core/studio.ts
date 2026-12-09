@@ -256,6 +256,34 @@ export function createStudio({ store, clock }: StudioDeps) {
       store.saveCategoryMargin(categoryId, parseMargin(input.percent, input.fixedToman));
     },
 
+    /**
+     * قیمتی که امروز برای این کالا دیده شد (از افزونه). شناسه‌ی کالا از لینک («-p-123») است،
+     * پس رنگ‌ها و صفحه‌ی نظرها جدا یا خراب حساب نمی‌شوند. قیمت خراب ثبت نمی‌شود.
+     */
+    notePrice(link: string, sourcePrice: string) {
+      const key = trendyolProductKey(link);
+      if (!key) return;
+      let kurus: number;
+      try {
+        kurus = toMinorUnits(sourcePrice, 2);
+      } catch (e) {
+        if (e instanceof UserError) return;
+        throw e;
+      }
+      if (kurus > 0) store.recordPriceSeen(key, tehranDate(clock()), kurus);
+    },
+
+    /** قیمت‌های روزهای قبل از امروز، جدیدترین اول (لیر). */
+    priceHistory(link: string): { daysAgo: number; price: number }[] {
+      const key = trendyolProductKey(link);
+      if (!key) return [];
+      const today = tehranDate(clock());
+      return store
+        .listPriceSeen(key, 60)
+        .filter((s) => s.day < today)
+        .map((s) => ({ daysAgo: daysBetween(s.day, today), price: s.priceKurus / 100 }));
+    },
+
     /** آخرین نرخ هر روش فعال و سن آن به روز (به وقت تهران). */
     routeRateStatus(): RouteRateStatus[] {
       const today = tehranDate(clock());
@@ -578,4 +606,9 @@ function staleRateWarning(rateDate: string, today: string): PricingWarning | und
     ageDays,
     message: `نرخ امروز وارد نشده؛ آخرین نرخ مال ${faNumber.format(ageDays)} روز پیش است.`,
   };
+}
+
+/** شناسه‌ی کالای Trendyol در لینک: «…-p-1206491489». */
+function trendyolProductKey(link: string): string | undefined {
+  return /^https:\/\/www\.trendyol\.com\/[^?#]*-p-(\d+)/.exec(link)?.[1];
 }

@@ -500,6 +500,7 @@ ${f.error ? `<p class="error" role="alert">${escapeHtml(f.error)}</p>` : ""}
 }
 
 const INSIGHT_ICON: Record<Insight["topic"], string> = {
+  discount: "🏷️",
   seller: "🏪",
   demand: "🔥",
   age: "🕒",

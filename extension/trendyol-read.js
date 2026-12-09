@@ -181,7 +181,7 @@
     const winnerPrices = [];
     const winnerOriginals = [];
     const attributes = {};
-    let title, brand, flash, facts;
+    let title, brand, flash, facts, lowestDays;
     const path = [];
 
     for (const state of pageStates(html)) {
@@ -207,6 +207,11 @@
         if (was && now && was > now) winnerOriginals.push(was);
       }
       if (winnerVariant?.isFlash === true) flash = true;
+      // «Son 10 Günün En Düşük Fiyatı»: برچسب خود Trendyol که تخفیف واقعی است.
+      for (const t of Array.isArray(winnerVariant?.tagDetails) ? winnerVariant.tagDetails : []) {
+        const days = /^lowest_price_duration_(\d{1,3})$/.exec(t?.tag ?? "")?.[1];
+        if (days) lowestDays ??= Number(days);
+      }
       if (!facts && state.product) facts = productFacts(state.product);
       walk(product, (node) => {
         for (const k of ["sellingPrice", "discountedPrice", "basketPrice"]) {
@@ -275,6 +280,7 @@
     const f = { ...(facts ?? {}), ...textFacts(text) };
     const bought = reviewSizes(html);
     if (bought) f.reviewSizes = bought;
+    if (lowestDays) f.lowestPriceDays = lowestDays;
     const colors = colorOptions(html);
     if (colors) f.colors = colors;
     const cut = attributes[lower("Kalıp")];

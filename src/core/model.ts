@@ -124,4 +124,13 @@ export interface StudioStore {
   getProduct(id: number): StoredProduct | undefined;
   /** همه‌ی کالاها، جدیدترین اول. */
   listProducts(): StoredProduct[];
+  /** قیمت یک کالای Trendyol در یک روز (کوروش)؛ قیمت دوباره‌ی همان روز جای قبلی را می‌گیرد. */
+  recordPriceSeen(productKey: string, day: string, priceKurus: number): void;
+  /** قیمت‌های دیده‌شده‌ی یک کالا، جدیدترین روز اول. */
+  listPriceSeen(productKey: string, limit: number): PriceSeen[];
+}
+
+export interface PriceSeen {
+  day: string;
+  priceKurus: number;
 }
