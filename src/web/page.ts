@@ -415,7 +415,7 @@ summary { cursor: pointer; font-weight: 600; }
 function renderMain(state: PageState, options: string): string {
   const v = state.values;
   const more = Boolean(
-    v.weightKg || v.volumeMl || v.discounted || v.marginPercent || v.marginFixedToman || v.originalPrice,
+    v.weightKg || v.volumeMl || v.marginPercent || v.marginFixedToman || v.originalPrice,
   );
   return `${renderBackupBanner(state.backup)}${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
@@ -428,9 +428,10 @@ ${state.listing ? renderSimilar(state) : ""}
   <label for="categoryId">دسته</label>
   <select id="categoryId" name="categoryId">${v.categoryId ? "" : `<option value="" selected disabled>دسته را انتخاب کن</option>`}${options}</select>
 
+  <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
+
   <details${more ? " open" : ""}>
-    <summary>بیشتر (وزن، حجم، تخفیف، سود دلخواه)</summary>
-    <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
+    <summary>بیشتر (وزن، حجم، قیمت قبل از تخفیف، سود دلخواه)</summary>
     <label for="originalPrice">قیمت قبل از تخفیف (لیر)</label>
     <input id="originalPrice" name="originalPrice" inputmode="decimal" value="${escapeHtml(v.originalPrice)}" placeholder="قیمت خط‌خورده؛ برای «قیمت قبل» در پست">
     <label for="weightKg">وزن (کیلو)</label>
