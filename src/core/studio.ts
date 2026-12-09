@@ -189,6 +189,34 @@ const sortKeys = (o: Record<string, unknown>) => Object.fromEntries(Object.entri
 /** آف کمتر از این در پست ارزش گفتن ندارد. */
 const MIN_POST_PERCENT_OFF = 5;
 
+/** کارت یک کالای مشابه که افزونه از صفحه‌ی Trendyol خوانده. */
+export interface SimilarCard {
+  title: string;
+  link: string;
+  sourcePrice: string;
+  originalPrice?: string;
+  categoryId?: string;
+  brand?: string;
+  rating?: string;
+  reviews?: number;
+  lowStock?: string;
+}
+
+export interface SimilarOffer extends SimilarCard {
+  categoryId: string;
+  routeName: string;
+  salePrice: number | null;
+  profit: number | null;
+  /** درصد آف قیمت فروش نسبت به مبلغ کالا بدون تخفیف (برای پست). */
+  percentOff: number;
+  discounted: boolean;
+  verdict: Verdict;
+}
+
+/** از این درصد تخفیف Trendyol به بالا، کالای مشابه «تخفیف خورده» حساب می‌شود. */
+const SIMILAR_DISCOUNT_SHARE = 0.2;
+const VERDICT_RANK: Record<Verdict["level"], number> = { good: 0, ok: 1, check: 2, bad: 3 };
+
 export function createStudio({ store, clock }: StudioDeps) {
   return {
     listCategories: () => store.listCategories(),
@@ -322,6 +350,46 @@ export function createStudio({ store, clock }: StudioDeps) {
         if (!(e instanceof UserError)) throw e;
       }
       return { ...p, input: p.input as ProductView["input"], today };
+    },
+
+    /**
+     * کالاهای مشابه همان صفحه‌ی Trendyol: هر کدام با روش اول قیمت‌گذاری می‌شود و
+     * بهترین‌ها (نظر استودیو، بعد درصد آف، بعد سود) اول می‌آیند.
+     * تخفیف ۲۰٪ یا بیشتر خودش «تخفیف خورده» حساب می‌شود. کالای بی‌دسته یا خراب کنار می‌رود.
+     */
+    compareSimilar(cards: SimilarCard[]): SimilarOffer[] {
+      const offers: SimilarOffer[] = [];
+      for (const card of cards) {
+        if (!card.categoryId) continue;
+        try {
+          const price = Number(card.sourcePrice);
+          const was = Number(card.originalPrice);
+          const discounted = was > price && (was - price) / was >= SIMILAR_DISCOUNT_SHARE;
+          const input: PriceInput = { sourcePrice: card.sourcePrice, categoryId: card.categoryId, discounted };
+          if (card.originalPrice) input.originalPrice = card.originalPrice;
+          const routes = this.priceProduct(input).routes;
+          const route = routes.find((r) => r.sale) ?? routes[0];
+          if (!route) continue;
+          offers.push({
+            ...card,
+            categoryId: card.categoryId,
+            routeName: route.routeName,
+            salePrice: route.sale?.salePrice ?? null,
+            profit: route.sale?.profit ?? null,
+            percentOff: route.beforeDiscount?.percentOff ?? 0,
+            discounted,
+            verdict: route.verdict,
+          });
+        } catch (e) {
+          if (!(e instanceof UserError)) throw e;
+        }
+      }
+      return offers.sort(
+        (a, b) =>
+          VERDICT_RANK[a.verdict.level] - VERDICT_RANK[b.verdict.level] ||
+          b.percentOff - a.percentOff ||
+          (b.profit ?? 0) - (a.profit ?? 0),
+      );
     },
 
     priceProduct(input: PriceInput) {

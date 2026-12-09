@@ -271,5 +271,56 @@
     return result;
   }
 
-  globalThis.StudioTrendyol = { readTrendyol };
+  const decode = (t) =>
+    t.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+  /** شناسه‌ی کالا در لینک Trendyol: «…-p-1052930950». */
+  const productId = (link) => /-p-(\d+)/.exec(link ?? "")?.[1];
+
+  /**
+   * کارت‌های کالا در یک صفحه (کالاهای مشابه زیر صفحه‌ی کالا، یا فهرست کالاها).
+   * هر کارت یک لینک کالا (برند/اسم-p-شناسه) است و بعدش قیمت‌ها به لیر («3.361,48 TL»).
+   * کمترین قیمت کارت قیمت سبد است و بیشترین، قیمت خط‌خورده.
+   */
+  function readProductCards(html, currentLink) {
+    const anchor = /<a\b[^>]*href="(https:\/\/www\.trendyol\.com\/[a-z0-9-]+\/[^"/?#]+-p-\d+)(?:[?#][^"]*)?"[^>]*>/g;
+    const starts = [];
+    for (const m of html.matchAll(anchor)) starts.push({ index: m.index, tag: m[0], link: m[1] });
+    const skip = productId(currentLink);
+    const seen = new Set();
+    const cards = [];
+    starts.forEach((a, i) => {
+      const id = productId(a.link);
+      if (!id || id === skip || seen.has(id)) return;
+      const end = Math.min(starts[i + 1]?.index ?? html.length, a.index + 20000);
+      const chunk = html.slice(a.index, end);
+      const text = decode(chunk.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+      // کوپن‌ها («1500 TL'ye 300 TL İndirim») قیمت کالا نیستند.
+      const withoutCoupons = text.replace(/Kod:[^|]*?[İi]ndirim/g, " ").replace(/\d[\d.,]*\s*TL\s*['’]\S*/g, " ");
+      const prices = [...withoutCoupons.matchAll(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*TL\b(?!\s*[İi]ndirim)/g)]
+        .map((m) => toNumber(m[1]))
+        .filter((n) => n !== undefined);
+      if (!prices.length) return;
+      seen.add(id);
+      const price = Math.min(...prices);
+      const was = Math.max(...prices);
+      const title = decode(/\btitle="([^"]+)"/.exec(a.tag)?.[1] ?? /\balt="([^"]+)"/.exec(chunk)?.[1] ?? "").trim();
+      const brandMatch = /class="[^"]*product-brand[^"]*"[^>]*>([^<]+)</.exec(chunk);
+      const brand = brandMatch ? decode(brandMatch[1]).trim() : undefined;
+      const card = { title, link: a.link, sourcePrice: priceText(price) };
+      if (brand) card.brand = brand;
+      if (was > price) card.originalPrice = priceText(was);
+      const categoryId = guessCategory([], title, undefined, brand);
+      if (categoryId) card.categoryId = categoryId;
+      const rating = /card-rating-text"[^>]*>([\d.]+)</.exec(chunk)?.[1];
+      if (rating) card.rating = rating;
+      const reviews = /\((\d+)\)/.exec(text)?.[1];
+      if (reviews) card.reviews = Number(reviews);
+      const low = /Son \d+ Ürün/.exec(text)?.[0];
+      if (low) card.lowStock = low;
+      cards.push(card);
+    });
+    return cards;
+  }
+
+  globalThis.StudioTrendyol = { readTrendyol, readProductCards };
 })();

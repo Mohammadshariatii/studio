@@ -243,3 +243,51 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     expect(r.categoryId).toBeUndefined();
   });
 });
+
+interface ProductCard {
+  title: string;
+  brand?: string;
+  link: string;
+  sourcePrice: string;
+  originalPrice?: string;
+  categoryId?: string;
+  rating?: string;
+  reviews?: number;
+  lowStock?: string;
+}
+const { readProductCards } = (
+  globalThis as unknown as { StudioTrendyol: { readProductCards(html: string, currentLink?: string): ProductCard[] } }
+).StudioTrendyol;
+const similarHtml = readFileSync(new URL("./fixtures/trendyol-similar-cards.html", import.meta.url), "utf8");
+
+describe("کارت‌های کالاهای مشابه (Benzer Ürünler)", () => {
+  it("هر کارت با اسم، برند، لینک، قیمت سبد، قیمت خط‌خورده، امتیاز و دسته خوانده می‌شود", () => {
+    const cards = readProductCards(similarHtml);
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toEqual({
+      title: "Erkek Siyah Mont 50312003-VR046",
+      brand: "U.S. Polo Assn.",
+      link: "https://www.trendyol.com/u-s-polo-assn/erkek-siyah-mont-50312003-vr046-p-1052930950",
+      sourcePrice: "3361.48",
+      originalPrice: "8299.95",
+      categoryId: "jacket",
+      rating: "4.3",
+      reviews: 43,
+      lowStock: "Son 2 Ürün",
+    });
+    expect(cards[1]).toMatchObject({ sourcePrice: "2632.48", originalPrice: "6499.95", reviews: 81 });
+  });
+
+  it("خود کالای صفحه و کارت‌های تکراری کنار می‌روند", () => {
+    const twice = similarHtml + similarHtml;
+    const cards = readProductCards(twice, "https://www.trendyol.com/u-s-polo-assn/erkek-siyah-mont-50312003-vr046-p-1052930950?boutiqueId=61");
+    expect(cards).toHaveLength(3);
+    expect(cards.map((c) => c.link)).not.toContain(
+      "https://www.trendyol.com/u-s-polo-assn/erkek-siyah-mont-50312003-vr046-p-1052930950",
+    );
+  });
+
+  it("صفحه‌ی بی‌کارت، فهرست خالی", () => {
+    expect(readProductCards("<html><body>404</body></html>")).toEqual([]);
+  });
+});

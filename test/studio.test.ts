@@ -80,6 +80,42 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     });
   });
 
+  describe("کالاهای مشابه همان صفحه", () => {
+    const card = (title: string, sourcePrice: string, extra: Record<string, unknown> = {}) => ({
+      title,
+      link: `https://www.trendyol.com/brand/${title.replace(/ /g, "-")}-p-1`,
+      sourcePrice,
+      categoryId: "knit",
+      ...extra,
+    });
+
+    it("هر کالا قیمت فروش، سود و نظر استودیو می‌گیرد و بهترین‌ها اول می‌آیند", () => {
+      const list = studio().compareSimilar([
+        card("full price", "1500"),
+        card("big sale", "692.53", { originalPrice: "1899.95", brand: "U.S. Polo Assn." }),
+        card("tiny sale", "1839.2", { originalPrice: "1900", categoryId: "shoes" }),
+      ]);
+      expect(list.map((x) => x.title)).toEqual(["big sale", "full price", "tiny sale"]);
+      const best = list[0]!;
+      // تخفیف ≥ ۲۰٪ است، پس خودش «تخفیف خورده» حساب می‌شود؛ همان ۶٬۹۹۰٬۰۰۰ و ۴۳٪ آف.
+      expect(best.salePrice).toBe(6_990_000);
+      expect(best.percentOff).toBe(43);
+      expect(best.verdict.level).toBe("good");
+      expect(best.profit).toBeGreaterThan(0);
+      expect(best.brand).toBe("U.S. Polo Assn.");
+      expect(list[2]!.verdict.level).toBe("bad");
+    });
+
+    it("کالای بی‌دسته یا با قیمت خراب کنار گذاشته می‌شود، نه اینکه کل فهرست خطا بدهد", () => {
+      const list = studio().compareSimilar([
+        card("no category", "500", { categoryId: undefined }),
+        card("bad price", "abc"),
+        card("ok", "900"),
+      ]);
+      expect(list.map((x) => x.title)).toEqual(["ok"]);
+    });
+  });
+
   describe("کالاهای ذخیره‌شده", () => {
     const route = "intermediary-tr";
     const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };

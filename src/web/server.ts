@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
+import { parseSimilarCards } from "../core/similar.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -80,9 +81,11 @@ const emptyValues: FormValues = {
   title: "",
   note: "",
   productId: "",
+  similar: "",
 };
 
-createServer(async (req, res) => {
+// آدرسی که افزونه با کالاهای مشابه می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
+createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
     const addr = req.socket.remoteAddress;
@@ -293,6 +296,7 @@ createServer(async (req, res) => {
       return;
     }
 
+    if (state.values.similar) state.similar = studio.compareSimilar(parseSimilarCards(state.values.similar));
     sendPage(res, state);
   } catch (e) {
     console.error(e);
@@ -318,6 +322,7 @@ function readPriceForm(body: string): FormValues {
     title: form.get("title") ?? "",
     note: form.get("note") ?? "",
     productId: form.get("productId") ?? "",
+    similar: form.get("similar") ?? "",
   };
 }
 

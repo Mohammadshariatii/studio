@@ -1,5 +1,5 @@
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
-import type { AppliedMargin, PriceInput, ProductView, RoutePricing, RouteRateStatus } from "../core/studio.ts";
+import type { AppliedMargin, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
 import type { SavedRoutePrice } from "../core/model.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
@@ -35,6 +35,8 @@ export interface FormValues extends Required<PriceInput> {
   note: string;
   /** وقتی یک کالای ذخیره‌شده ویرایش می‌شود. */
   productId: string;
+  /** کالاهای مشابه همان صفحه (JSON افزونه)؛ در فرم می‌ماند تا با «حساب کن» گم نشود. */
+  similar: string;
 }
 
 /** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
@@ -63,6 +65,8 @@ export interface PageState {
   note?: string;
   routes?: RoutePricing[];
   error?: string;
+  /** کالاهای مشابه همان صفحه‌ی Trendyol، مرتب از بهترین. */
+  similar?: SimilarOffer[];
 }
 
 export interface PhoneAccessView {
@@ -300,6 +304,24 @@ summary { cursor: pointer; font-weight: 600; }
 .verdict-title { margin: 0 0 6px; font-size: 1.1rem; font-weight: 800; color: color-mix(in srgb, var(--v) 70%, var(--text)); }
 .verdict ul { margin: 0; padding-inline-start: 18px; font-size: .88rem; }
 .verdict li { margin: 2px 0; }
+.similar { margin-top: 20px; }
+.similar .muted { color: var(--muted); font-size: .9rem; }
+.similar-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.similar-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); border-inline-start: 5px solid var(--v); background: var(--card); }
+.similar-main { min-width: 0; }
+.similar-name { font-weight: 600; color: var(--text); text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.similar-name:hover, .similar-name:focus-visible { text-decoration: underline; }
+.similar-facts { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .82rem; color: var(--muted); }
+.similar-why { margin: 4px 0 0; font-size: .85rem; }
+.similar-nums { display: grid; justify-items: end; gap: 3px; text-align: end; }
+.similar-chip { font-size: .78rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; color: var(--v); background: color-mix(in srgb, var(--v) 12%, var(--surface)); }
+.similar-sale { font-weight: 700; }
+.similar-profit { font-size: .85rem; color: var(--muted); }
+.similar-open { font-size: .85rem; }
+@media (max-width: 640px) {
+  .similar-row { grid-template-columns: auto minmax(0, 1fr); }
+  .similar-nums { grid-column: 1 / -1; justify-items: start; text-align: start; grid-template-columns: repeat(2, auto); justify-content: space-between; }
+}
 .post-line { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1.5px dashed var(--saffron); }
 .post-line s { opacity: .7; }
 .post-line.muted { color: var(--muted); border-color: var(--line); font-size: .85rem; }
@@ -392,6 +414,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
     <input id="note" name="note" value="${escapeHtml(v.note)}" placeholder="مثلاً مشکی، ۴۱">
     <input type="hidden" name="productId" value="${escapeHtml(v.productId)}">
     ${v.flash ? `<input type="hidden" name="flash" value="1">` : ""}
+    ${v.similar ? `<input type="hidden" name="similar" value="${escapeHtml(v.similar)}">` : ""}
     <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
   </div>
 
@@ -399,7 +422,63 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 </form>
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 </div>
+${renderSimilar(state)}
 <div id="rates">${state.rates.map(renderRateStatus).join("")}</div>`;
+}
+
+const VERDICT_CHIP: Record<SimilarOffer["verdict"]["level"], string> = {
+  good: "ارزش سفارش دارد",
+  ok: "قابل فروش",
+  check: "اول چک کن",
+  bad: "نمی‌صرفد",
+};
+
+/**
+ * «کالاهای مشابه همین صفحه»: کالاهایی که Trendyol زیر صفحه پیشنهاد داده، با قیمت فروش و سود تو،
+ * مرتب از بهترین. هر ردیف به قیمت‌گذاری کامل همان کالا می‌رود.
+ */
+function renderSimilar(state: Pick<PageState, "similar" | "categories">): string {
+  const list = state.similar;
+  if (!list) return "";
+  if (list.length === 0) {
+    return `<section class="card similar" aria-labelledby="similar-h"><h2 id="similar-h">کالاهای مشابه همین صفحه</h2>
+<p class="muted">کالای مشابهی که بشود حسابش کرد در این صفحه نبود. صفحه را تا پایین اسکرول کن تا Trendyol پیشنهادها را بار کند، بعد دوباره دکمه‌ی افزونه را بزن.</p></section>`;
+  }
+  const names = new Map(state.categories.map((c) => [c.id, c.name]));
+  const worth = list.filter((x) => x.verdict.level === "good").length;
+  const rows = list
+    .map((x) => {
+      const full = new URLSearchParams({ link: x.link, sourcePrice: x.sourcePrice, categoryId: x.categoryId, title: [x.brand, x.title].filter(Boolean).join(" ") });
+      if (x.originalPrice) full.set("originalPrice", x.originalPrice);
+      if (x.discounted) full.set("discounted", "on");
+      const name = [x.brand, x.title].filter(Boolean).join(" ");
+      const facts = [
+        `${decimalFormat.format(Number(x.sourcePrice))} لیر`,
+        names.get(x.categoryId) ?? x.categoryId,
+        x.rating ? `امتیاز ${decimalFormat.format(Number(x.rating))}${x.reviews ? ` از ${tomanFormat.format(x.reviews)} نظر` : ""}` : "",
+        x.lowStock ? "موجودی کم" : "",
+      ].filter(Boolean);
+      return `<li class="similar-row verdict-${x.verdict.level}">
+  ${categoryBadge(x.categoryId)}
+  <div class="similar-main">
+    <a class="similar-name" href="${escapeHtml(x.link)}" target="_blank" rel="noopener noreferrer" dir="auto">${escapeHtml(name || "کالای Trendyol")}</a>
+    <p class="similar-facts">${facts.map((f) => `<span>${escapeHtml(f)}</span>`).join("")}</p>
+    <p class="similar-why">${escapeHtml(x.verdict.reasons[0] ?? x.verdict.title)}</p>
+  </div>
+  <div class="similar-nums">
+    <span class="similar-chip">${VERDICT_CHIP[x.verdict.level]}${x.percentOff >= 5 ? `، ${tomanFormat.format(x.percentOff)}٪ آف` : ""}</span>
+    <span class="similar-sale">${x.salePrice === null ? "منتظر استعلام کرایه" : `فروش ${tomanFormat.format(x.salePrice)}`}</span>
+    ${x.profit === null ? "" : `<span class="similar-profit">سود تو ${tomanFormat.format(x.profit)}</span>`}
+    <a class="similar-open" href="/?${escapeHtml(full.toString())}" target="_blank" rel="noopener">قیمت‌گذاری کامل</a>
+  </div>
+</li>`;
+    })
+    .join("");
+  return `<section class="card similar" aria-labelledby="similar-h">
+<h2 id="similar-h">کالاهای مشابه همین صفحه</h2>
+<p class="muted">${tomanFormat.format(list.length)} کالا از پیشنهادهای Trendyol، با قیمت فروش و سود تو حساب شد${worth ? `؛ ${tomanFormat.format(worth)} تا ارزش سفارش و پست حراج دارند` : ""}. بهترین‌ها اول آمده‌اند. تخفیف ۲۰٪ به بالا خودش «تخفیف خورده» حساب شده.</p>
+<ol class="similar-list">${rows}</ol>
+</section>`;
 }
 
 /** نتیجه‌ی قیمت‌گذاری (یا خطا)؛ در حالت سریع جداگانه هم فرستاده می‌شود. */
