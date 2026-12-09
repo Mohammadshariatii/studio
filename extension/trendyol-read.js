@@ -44,10 +44,13 @@
     }
   }
 
-  /** داده‌ی اولیه‌ی صفحه، مثل window.__PRODUCT_DETAIL_APP_INITIAL_STATE__ = {...} */
+  /**
+   * داده‌ی اولیه‌ی صفحه. صفحه‌ی فعلی Trendyol: window["__envoy__SHARED_PROPS"]={"product":{...}}
+   * شکل قدیمی‌تر: window.__PRODUCT_DETAIL_APP_INITIAL_STATE__ = {...}
+   */
   function pageStates(html) {
     const states = [];
-    const re = /window\.(__[A-Za-z0-9_]*PRODUCT[A-Za-z0-9_]*__)\s*=\s*\{/g;
+    const re = /window(?:\.__[A-Za-z0-9_]*PRODUCT[A-Za-z0-9_]*__|\["__envoy__SHARED_PROPS"\])\s*=\s*\{/g;
     let m;
     while ((m = re.exec(html))) {
       const obj = sliceObject(html, m.index + m[0].length - 1);
@@ -86,7 +89,7 @@
   // متن پیش از مقایسه با lower یکی می‌شود، پس الگوها به‌جای «ı» حرف «i» دارند.
   const CATEGORY_RULES = [
     [/deodorant|saat kordon|kordon/, (t) => (/deodorant/.test(t) ? "cosmetics" : "accessory")],
-    [/parfüm|parfum|\bedp\b|\bedt\b|kolonya/, (t) => (/erkek/.test(t) ? "cologne" : "perfume")],
+    [/parfüm|parfum|\bedp\b|\bedt\b|kolonya/, (t, all) => (/erkek/.test(all) ? "cologne" : "perfume")],
     [/\bsaat/, "watch"],
     [/makyaj|\bruj|maskara|fondöten|cilt bakim|kozmetik|\boje\b/, "cosmetics"],
     [/şişme|puffer|kaban|palto|parka/, "puffer"],
@@ -100,12 +103,18 @@
     [/aksesuar|taki|kolye|küpe|kemer|şapka|gözlük/, "accessory"],
   ];
 
-  function guessCategory(path, title) {
-    for (const source of [path.join(" / "), title ?? ""]) {
-      const t = lower(source);
+  /**
+   * اول دقیق‌ترین نشانه: آخرین بخش مسیر دسته (با ظاهر کالا، مثل «Siluet: Şişme»)، بعد عنوان، بعد کل مسیر.
+   * چون مسیر واقعی هر کاپشنی «Kaban & Mont» دارد و «kaban» نباید همه را پفی کند.
+   */
+  function guessCategory(path, title, silhouette) {
+    const all = lower([path.join(" / "), title ?? ""].join(" "));
+    const last = path.length ? `${path[path.length - 1]} ${silhouette ?? ""}` : "";
+    for (const source of [last, title ?? "", path.join(" / ")]) {
+      const t = lower(source).trim();
       if (!t) continue;
       for (const [re, id] of CATEGORY_RULES) {
-        if (re.test(t)) return typeof id === "function" ? id(t) : id;
+        if (re.test(t)) return typeof id === "function" ? id(t, all) : id;
       }
     }
     return undefined;
@@ -125,18 +134,19 @@
   }
 
   /**
-   * قیمت‌های «Sepette» (سبد) و «Plus'a Özel» در متن نمایش‌داده‌ی صفحه.
-   * فقط وقتی قیمت درست بعد از همین برچسب‌ها آمده؛ «Plus ile 50 TL kazan» قیمت نیست.
+   * قیمت‌های «Plus'a Özel» و «Sepette» (سبد) در متن نمایش‌داده‌ی صفحه.
+   * برچسب و قیمت در صفحه‌ی واقعی در خط‌های جدا هستند. «Plus ile 50 TL kazan» قیمت نیست.
    */
-  function basketPrices(text) {
-    const out = [];
-    const re = /(sepette|plus['’]a özel)[^\d\n]{0,12}?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*TL\b(?!\s*(?:indirim|kazan))/gi;
+  function textPrices(text) {
+    const plus = [];
+    const basket = [];
+    const re = /(sepette|plus['’]a özel)[^\d]{0,30}?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*TL\b(?!\s*(?:indirim|kazan))/gi;
     let m;
     while ((m = re.exec(text ?? ""))) {
       const n = toNumber(m[2]);
-      if (n) out.push(n);
+      if (n) (/plus/i.test(m[1]) ? plus : basket).push(n);
     }
-    return out;
+    return { plus, basket };
   }
 
   /**
@@ -155,7 +165,17 @@
       title ??= nameOf(product.name) ?? product.name;
       brand ??= nameOf(product.brand);
       const hierarchy = product.category?.hierarchy;
-      if (typeof hierarchy === "string") path.push(...hierarchy.split("/").map((s) => s.trim()));
+      if (typeof hierarchy === "string" && path.length === 0) {
+        path.push(...hierarchy.split("/").map((s) => s.trim()).filter(Boolean));
+      }
+      // صفحه‌ی فعلی: قیمت فروشنده‌ی برنده. discountedPrice همان «Sepette» است و sellingPrice قیمت خط‌خورده.
+      const winner = product.merchantListing?.winnerVariant?.price;
+      if (winner) {
+        const v = priceValue(winner.discountedPrice);
+        if (v) prices.push(v);
+        const was = priceValue(winner.sellingPrice);
+        if (was) originals.push(was);
+      }
       walk(product, (node) => {
         for (const k of ["sellingPrice", "discountedPrice", "basketPrice"]) {
           const v = priceValue(node[k]);
@@ -170,25 +190,34 @@
     }
 
     for (const item of ldJson(html)) {
-      if (item["@type"] === "Product") {
+      // صفحه‌ی فعلی «ProductGroup» است؛ قیمت رنگ‌های دیگر داخل hasVariant است و خوانده نمی‌شود.
+      if (item["@type"] === "Product" || item["@type"] === "ProductGroup") {
         title ??= item.name;
         brand ??= nameOf(item.brand);
         const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
         const v = toNumber(offers?.price);
         if (v) prices.push(v);
+        for (const prop of item.additionalProperty ?? []) {
+          const value = prop?.unitText ?? prop?.value;
+          if (typeof prop?.name === "string" && typeof value === "string") attributes[lower(prop.name)] ??= value;
+        }
       }
-      if (item["@type"] === "BreadcrumbList" && path.length === 0) {
-        for (const li of item.itemListElement ?? []) {
+      const crumbs = item["@type"] === "BreadcrumbList" ? item : item.breadcrumb;
+      if (crumbs?.["@type"] === "BreadcrumbList" && path.length === 0) {
+        for (const li of crumbs.itemListElement ?? []) {
           const name = nameOf(li.item) ?? li.name;
           if (name && lower(name) !== "trendyol") path.push(name);
         }
       }
     }
 
-    // قیمت سبد کمتر از نصف قیمت خود کالا، مال کالای دیگری در صفحه است.
+    // قیمت سبد خود کالا در داده‌ی صفحه هست؛ «Sepette»های متن بیشتر مال کالاهای پیشنهادی‌اند،
+    // پس فقط وقتی داده‌ی صفحه قیمت ندارد به کار می‌آیند. قیمت Plus در داده‌ی صفحه نیست و از متن خوانده می‌شود،
+    // ولی قیمتی کمتر از نصف قیمت خود کالا مال کالای دیگری است.
     const pagePrice = prices.length ? Math.min(...prices) : undefined;
-    const basket = basketPrices(text).filter((p) => pagePrice === undefined || p >= pagePrice / 2);
-    const all = [...prices, ...basket];
+    const fromText = textPrices(text);
+    const extra = pagePrice === undefined ? [...fromText.plus, ...fromText.basket] : fromText.plus.filter((p) => p >= pagePrice / 2);
+    const all = [...prices, ...extra];
     const price = all.length ? Math.min(...all) : undefined;
     const original = originals.length ? Math.max(...originals) : undefined;
 
@@ -201,7 +230,7 @@
     if (price !== undefined) result.sourcePrice = asText(price);
     if (title) result.title = title;
     if (brand) result.brand = brand;
-    const categoryId = guessCategory(path, title);
+    const categoryId = guessCategory(path, title, attributes[lower("Siluet")]);
     if (categoryId) result.categoryId = categoryId;
     if (kg) result.weightKg = asText(kg);
     // حجم فقط برای عطر و ادکلن به کار می‌آید (وزن از روی حجم).

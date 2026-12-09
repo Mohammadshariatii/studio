@@ -17,6 +17,35 @@ const { readTrendyol } = (
 ).StudioTrendyol;
 
 const perfumeHtml = readFileSync(new URL("./fixtures/trendyol-perfume.html", import.meta.url), "utf8");
+// برش از صفحه‌ی واقعی Trendyol که کاربر ذخیره کرد (کاپشن U.S. Polo).
+const montHtml = readFileSync(new URL("./fixtures/trendyol-mont.html", import.meta.url), "utf8");
+
+describe("صفحه‌ی واقعی Trendyol (کاپشن U.S. Polo)", () => {
+  it("قیمت سبد، قیمت خط‌خورده، برند و مسیر دسته را می‌خواند", () => {
+    const r = readTrendyol(montHtml, "");
+    expect(r.sourcePrice).toBe("2024.98"); // «Sepette 2.024,98 TL»
+    expect(r.originalPrice).toBe("4999.95"); // قیمت خط‌خورده
+    expect(r.brand).toBe("U.S. Polo Assn.");
+    expect(r.title).toBe("Erkek Siyah Mont 50328185-VR046");
+    expect(r.categoryPath).toEqual(["Giyim", "Dış Giyim", "Kaban & Mont", "Mont"]);
+  });
+
+  it("کاپشن با ظاهر «Şişme» کاپشن پفی است، نه هر چیزی در «Kaban & Mont»", () => {
+    expect(readTrendyol(montHtml, "").categoryId).toBe("puffer");
+    const plain = montHtml.replace(/"Şişme"/g, '"Düz"');
+    expect(readTrendyol(plain, "").categoryId).toBe("jacket");
+  });
+
+  it("قیمت سبد کالاهای پیشنهادی در متن صفحه، قیمت این کالا را عوض نمی‌کند", () => {
+    const text = "Kampanyalı Fiyat\nSepette\n2.024,98 TL\n4.999,95 TL\nBenzer Ürünler\nSepette\n1.632,48 TL";
+    expect(readTrendyol(montHtml, text).sourcePrice).toBe("2024.98");
+  });
+
+  it("قیمت مخصوص Plus در چند خط («Trendyol Plus'a Özel / Sepette / …») خوانده می‌شود", () => {
+    const text = "Trendyol Plus'a Özel\nSepette\n1.980,10 TL";
+    expect(readTrendyol(montHtml, text).sourcePrice).toBe("1980.1");
+  });
+});
 
 describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => {
   it("قیمت، حجم، برند و دسته‌ی عطر را از داده‌ی صفحه می‌خواند", () => {
@@ -35,7 +64,8 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
   });
 
   it("نقطه در قیمت ترکی جداکننده‌ی هزارگان است: «Sepette 7.450 TL» یعنی ۷٬۴۵۰", () => {
-    expect(readTrendyol(perfumeHtml, "Sepette 7.150 TL").sourcePrice).toBe("7150");
+    // وقتی داده‌ی صفحه قیمتی ندارد، قیمت سبد از متن خوانده می‌شود.
+    expect(readTrendyol("<html></html>", "Sepette\n7.150 TL").sourcePrice).toBe("7150");
   });
 
   it("متن تبلیغی «Plus ile 50 TL kazan» قیمت نیست", () => {
@@ -44,7 +74,7 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
   });
 
   it("قیمت سبدی که از نصف قیمت کالا کمتر است، مال کالای دیگری است", () => {
-    expect(readTrendyol(perfumeHtml, "Sepette 1.200 TL").sourcePrice).toBe("7450");
+    expect(readTrendyol(perfumeHtml, "Plus'a Özel 1.200 TL").sourcePrice).toBe("7450");
   });
 
   it("حجم فقط برای عطر و ادکلن فرستاده می‌شود", () => {
