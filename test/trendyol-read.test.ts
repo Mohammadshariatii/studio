@@ -23,6 +23,20 @@ const montHtml = readFileSync(new URL("./fixtures/trendyol-mont.html", import.me
 // برش از صفحه‌ی واقعی ژاکت Tudors که قیمت مخصوص Plus دارد (همان استعلام واسطه: ۹۰۸٫۴۶ لیر).
 const tudorsHtml = readFileSync(new URL("./fixtures/trendyol-tudors-plus.html", import.meta.url), "utf8");
 
+// برش از صفحه‌ی واقعی عطر زنانه (Armasari، ۱۰۰ میل، قیمت Plus).
+const realPerfumeHtml = readFileSync(new URL("./fixtures/trendyol-perfume-real.html", import.meta.url), "utf8");
+
+describe("صفحه‌ی واقعی Trendyol (عطر زنانه)", () => {
+  it("قیمت Plus، حجم ۱۰۰ میل و دسته‌ی «عطر» را می‌خواند", () => {
+    const r = readTrendyol(realPerfumeHtml, "");
+    expect(r.sourcePrice).toBe("258");
+    expect(r.volumeMl).toBe("100");
+    expect(r.categoryId).toBe("perfume"); // زنانه است، پس «ادکلن» نیست
+    expect(r.brand).toBe("Armasari");
+    expect(r.originalPrice).toBeUndefined();
+  });
+});
+
 describe("صفحه‌ی واقعی Trendyol با قیمت Plus (ژاکت Tudors)", () => {
   it("قیمت Plus خود کالا را می‌خواند، همان که واسطه حساب کرد", () => {
     const r = readTrendyol(tudorsHtml, "");
