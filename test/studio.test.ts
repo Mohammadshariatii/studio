@@ -254,12 +254,21 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(intermediary(s.priceProduct(cheapTshirt)).sale?.salePrice).toBe(3_990_000); // 3,577,000
     });
 
-    it("کالای تخفیف‌خورده ۵ واحد درصد سود بیشتر می‌گیرد", () => {
+    it("کالای تخفیف‌خورده (برند در حراج) ۱۵ واحد درصد سود بیشتر می‌گیرد", () => {
       const r = intermediary(
         studio().priceProduct({ sourcePrice: "1989.06", categoryId: "shoes", discounted: true }),
       );
-      expect(r.sale?.margin).toMatchObject({ percentBp: 1700, discountExtraBp: 500 });
-      expect(r.sale?.salePrice).toBe(16_990_000); // 13,558,000 × 1.22 = 16,540,760
+      expect(r.sale?.margin).toMatchObject({ percentBp: 1700, discountExtraBp: 1500 });
+      expect(r.sale?.salePrice).toBe(17_990_000); // 13,558,000 × 1.32 = 17,896,560
+    });
+
+    it("سود بیشتر از نصف قیمت تمام‌شده هشدار «احتمالاً گران‌تر از رقبا» می‌دهد", () => {
+      const kinds = (input: Parameters<ReturnType<typeof studio>["priceProduct"]>[0]) =>
+        intermediary(studio().priceProduct(input)).warnings.map((w) => w.kind);
+      expect(kinds(cheapTshirt)).toContain("high-markup");
+      // کالای حراجی: سود بالا طبیعی است.
+      expect(kinds({ ...cheapTshirt, discounted: true })).not.toContain("high-markup");
+      expect(kinds({ sourcePrice: "1989.06", categoryId: "shoes" })).not.toContain("high-markup");
     });
 
     it("پله‌ها و سود اضافه‌ی تخفیف در تنظیمات قابل تغییرند", () => {

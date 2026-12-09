@@ -188,6 +188,24 @@ function migrate(db: DatabaseSync) {
   migrateToV5(db);
   migrateToV6(db);
   migrateToV7(db);
+  migrateToV8(db);
+}
+
+/**
+ * نسخه‌ی ۸ (۱۸ آذر ۱۴۰۵): سود اضافه‌ی کالای تخفیف‌خورده (برند در حراج) از ۵٪ به ۱۵٪؛
+ * فقط اگر کاربر عدد پیش‌فرض قبلی را عوض نکرده باشد.
+ */
+function migrateToV8(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 8) return;
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE settings SET value = '1500' WHERE key = 'discount_extra_bp' AND value = '500'").run();
+    db.exec("PRAGMA user_version = 8");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /**

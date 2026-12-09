@@ -317,7 +317,7 @@ function tierRange(fromToman: number, upToToman: number | null): string {
   return fromToman ? `بالای ${millions(fromToman)}` : "همه‌ی قیمت‌ها";
 }
 
-/** سودی که به کار رفت و از کجا آمد، مثل «۱۷٪ (پله‌ی بالای ۸ میلیون) + ۵٪ تخفیف». */
+/** سودی که به کار رفت و از کجا آمد، مثل «۱۷٪ (پله‌ی بالای ۸ میلیون) + ۱۵٪ تخفیف». */
 function renderMargin(m: AppliedMargin, settings: PricingSettings): string {
   const parts = [`${bpToPercent(m.percentBp)}٪`];
   if (m.fixedToman) parts.push(`${tomanFormat.format(m.fixedToman)} تومان`);

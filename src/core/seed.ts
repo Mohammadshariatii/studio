@@ -67,5 +67,5 @@ export const seedSettings: PricingSettings = {
   ],
   // کاربر ۱٫۲ یا ۱٫۵ میلیون گفت؛ ۱٫۲ پیش‌فرض است و در تنظیمات عوض می‌شود.
   minProfitToman: 1_200_000,
-  discountExtraBp: 500,
+  discountExtraBp: 1500,
 };

@@ -111,6 +111,21 @@ describe("migration پایگاه داده", () => {
     expect(tiers.at(-1)).toEqual({ upToToman: null, percentBp: 1700 });
   });
 
+  it("نسخه‌ی ۸: سود اضافه‌ی تخفیف از ۵٪ پیش‌فرض به ۱۵٪ می‌رسد؛ عددی که کاربر عوض کرده می‌ماند", () => {
+    const old = (value: string) => {
+      const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+      createSqliteStore(path).close();
+      const raw = new DatabaseSync(path);
+      raw.exec(`INSERT INTO settings (key, value) VALUES ('discount_extra_bp', '${value}')
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value; PRAGMA user_version = 7;`);
+      raw.close();
+      return createSqliteStore(path).getSettings().discountExtraBp;
+    };
+    expect(old("500")).toBe(1500);
+    expect(old("1000")).toBe(1000);
+    expect(createSqliteStore(":memory:").getSettings().discountExtraBp).toBe(1500);
+  });
+
   it("نسخه‌ی ۷: دسته‌های استعلامی پایگاه داده‌ی قدیمی کرایه‌ی تخمینی و وزن حدودی می‌گیرند", () => {
     const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
     createSqliteStore(path).close();

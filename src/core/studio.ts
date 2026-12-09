@@ -114,7 +114,8 @@ export interface TierInput {
 /** هشدار ساخت‌یافته‌ی قیمت‌گذاری، با شدت و متن فارسی آماده‌ی نمایش. */
 export type PricingWarning =
   | { kind: "stale-route-rate"; severity: "red" | "orange"; ageDays: number; message: string }
-  | { kind: "estimated-shipping"; severity: "orange"; message: string };
+  | { kind: "estimated-shipping"; severity: "orange"; message: string }
+  | { kind: "high-markup"; severity: "orange"; message: string };
 
 /** آخرین نرخ یک روش فعال و سنش. */
 export interface RouteRateStatus {
@@ -283,13 +284,23 @@ export function createStudio({ store, clock }: StudioDeps) {
           }
           const step = route.roundDownTo * MILLI;
           const routePrice = toWholeToman(Math.floor((goodsMilli + shippingMilli) / step) * step);
+          const discounted = input.discounted ?? false;
+          const sale = priceSale(routePrice, choice, discounted, settings);
+          // کالای ارزان با کف سود از رقبا گران‌تر درمی‌آید. کالای حراجی برند استثناست: سود بالا آنجا طبیعی است.
+          if (!discounted && sale.profit * 2 > sale.landedCost) {
+            warnings.push({
+              kind: "high-markup",
+              severity: "orange",
+              message: "سود این کالا از نصف قیمت تمام‌شده بیشتر است؛ احتمالاً از رقبا گران‌تر درمی‌آیی. اگر برند معروف در حراج است، تیک «تخفیف خورده» را بزن.",
+            });
+          }
           return {
             ...base,
             shippingFee: toWholeToman(shippingMilli),
             routePrice,
             awaitingShippingQuote: false,
             shippingEstimated,
-            sale: priceSale(routePrice, choice, input.discounted ?? false, settings),
+            sale,
           };
         });
       return { routes };
