@@ -111,6 +111,22 @@ describe("migration پایگاه داده", () => {
     expect(tiers.at(-1)).toEqual({ upToToman: null, percentBp: 1700 });
   });
 
+  it("کالاهای ذخیره‌شده بعد از بستن و باز کردن برنامه می‌مانند", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    const clock = () => new Date("2026-12-05T10:00:00+03:30");
+    const first = createSqliteStore(path);
+    createStudio({ store: first, clock }).saveProduct({
+      input: { sourcePrice: "1989.06", categoryId: "shoes" },
+      title: "Belo",
+      link: "https://t/1",
+      note: "۴۱",
+    });
+    first.close();
+    const [p] = createStudio({ store: createSqliteStore(path), clock }).listProducts();
+    expect(p).toMatchObject({ title: "Belo", link: "https://t/1", note: "۴۱" });
+    expect(p!.saved[0]!.salePrice).toBe(15_990_000);
+  });
+
   it("نسخه‌ی ۸: سود اضافه‌ی تخفیف از ۵٪ پیش‌فرض به ۱۵٪ می‌رسد؛ عددی که کاربر عوض کرده می‌ماند", () => {
     const old = (value: string) => {
       const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");

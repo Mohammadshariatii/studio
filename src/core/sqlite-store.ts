@@ -8,6 +8,7 @@ import type {
   RouteRate,
   SaleRounding,
   ShippingTariff,
+  StoredProduct,
   StudioStore,
 } from "./model.ts";
 import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
@@ -148,6 +149,29 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         "INSERT INTO route_rates (route_id, date, toman) VALUES (?, ?, ?) ON CONFLICT (route_id, date) DO UPDATE SET toman = excluded.toman",
       ).run(rate.routeId, rate.date, rate.toman);
     },
+    insertProduct(p) {
+      const r = db
+        .prepare(
+          "INSERT INTO products (saved_at, category_id, title, link, note, input, saved) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(p.savedAt, p.categoryId, p.title, p.link, p.note, JSON.stringify(p.input), JSON.stringify(p.saved));
+      return Number(r.lastInsertRowid);
+    },
+    replaceProduct(p) {
+      db.prepare(
+        "UPDATE products SET saved_at = ?, category_id = ?, title = ?, link = ?, note = ?, input = ?, saved = ? WHERE id = ?",
+      ).run(p.savedAt, p.categoryId, p.title, p.link, p.note, JSON.stringify(p.input), JSON.stringify(p.saved), p.id);
+    },
+    deleteProduct(id) {
+      db.prepare("DELETE FROM products WHERE id = ?").run(id);
+    },
+    getProduct(id) {
+      const row = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
+      return row ? rowToProduct(row) : undefined;
+    },
+    listProducts() {
+      return db.prepare("SELECT * FROM products ORDER BY saved_at DESC, id DESC").all().map(rowToProduct);
+    },
     close: () => db.close(),
   };
 }
@@ -189,6 +213,40 @@ function migrate(db: DatabaseSync) {
   migrateToV6(db);
   migrateToV7(db);
   migrateToV8(db);
+  migrateToV9(db);
+}
+
+function rowToProduct(row: Record<string, unknown>): StoredProduct {
+  return {
+    id: Number(row.id),
+    savedAt: String(row.saved_at),
+    categoryId: String(row.category_id),
+    title: String(row.title),
+    link: String(row.link),
+    note: String(row.note),
+    input: JSON.parse(String(row.input)),
+    saved: JSON.parse(String(row.saved)),
+  };
+}
+
+/** نسخه‌ی ۹ (۱۸ آذر ۱۴۰۵): کالاهای ذخیره‌شده (ticket ۰۵). */
+function migrateToV9(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 9) return;
+  db.exec(`
+    BEGIN;
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      saved_at TEXT NOT NULL,
+      category_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      link TEXT NOT NULL,
+      note TEXT NOT NULL,
+      input TEXT NOT NULL,
+      saved TEXT NOT NULL
+    );
+    PRAGMA user_version = 9;
+    COMMIT;
+  `);
 }
 
 /**

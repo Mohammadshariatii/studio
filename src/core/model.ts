@@ -77,6 +77,33 @@ export interface RouteRate {
 }
 
 /** ذخیره‌سازی هسته؛ در اجرا SQLite و در تست حافظه‌ی موقت. */
+/** قیمت یک روش در لحظه‌ی ذخیره‌ی کالا. مبالغ تومان‌اند؛ تا کرایه معلوم نیست null. */
+export interface SavedRoutePrice {
+  routeId: string;
+  routeName: string;
+  routeRate: number;
+  rateDate: string;
+  routePrice: number | null;
+  landedCost: number | null;
+  salePrice: number | null;
+  profit: number | null;
+}
+
+/** کالای ذخیره‌شده: ورودی همان‌طور که تایپ شد، و قیمت‌های همان لحظه. */
+export interface StoredProduct {
+  id: number;
+  /** لحظه‌ی ذخیره یا آخرین ویرایش (ISO). */
+  savedAt: string;
+  categoryId: string;
+  title: string;
+  link: string;
+  /** یادداشت آزاد، مثل رنگ و سایز. */
+  note: string;
+  /** ورودی قیمت‌گذاری همان‌طور که تایپ شد (PriceInput). */
+  input: Record<string, string | boolean>;
+  saved: SavedRoutePrice[];
+}
+
 export interface StudioStore {
   getSettings(): PricingSettings;
   saveSettings(settings: PricingSettings): void;
@@ -90,4 +117,11 @@ export interface StudioStore {
   saveRouteRate(rate: RouteRate): void;
   /** همه‌ی نرخ‌های یک روش، جدیدترین اول. */
   listRouteRates(routeId: string, limit: number): RouteRate[];
+  /** کالای تازه؛ شناسه‌اش را برمی‌گرداند. */
+  insertProduct(product: Omit<StoredProduct, "id">): number;
+  replaceProduct(product: StoredProduct): void;
+  deleteProduct(id: number): void;
+  getProduct(id: number): StoredProduct | undefined;
+  /** همه‌ی کالاها، جدیدترین اول. */
+  listProducts(): StoredProduct[];
 }

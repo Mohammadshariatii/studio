@@ -22,6 +22,77 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     return r;
   }
 
+  describe("کالاهای ذخیره‌شده", () => {
+    const route = "intermediary-tr";
+    const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };
+    // ساعت قابل جلو بردن تا ترتیب «جدیدترین اول» معلوم باشد.
+    function setup() {
+      let now = today().getTime();
+      const s = createStudio({ store: makeStore(), clock: () => new Date(now) });
+      return { s, later: (minutes: number) => (now += minutes * 60_000) };
+    }
+
+    it("کالا با قیمت همان لحظه ذخیره می‌شود و فهرست جدیدترین را اول نشان می‌دهد", () => {
+      const { s, later } = setup();
+      s.saveProduct({ input: shoes, title: "U.S. Polo Belo", link: "https://t/1", note: "سایز ۴۱" });
+      later(5);
+      s.saveProduct({ input: { sourcePrice: "300", categoryId: "tshirt" }, title: "تیشرت", link: "", note: "" });
+      const list = s.listProducts();
+      expect(list.map((p) => p.title)).toEqual(["تیشرت", "U.S. Polo Belo"]);
+      const belo = list[1]!;
+      expect(belo.note).toBe("سایز ۴۱");
+      expect(belo.saved.find((x) => x.routeId === route)).toMatchObject({
+        routeRate: 6490,
+        routePrice: 13_558_000,
+        salePrice: 15_990_000, // 13,558,000 × 1.17 = 15,862,860 → رُند بالا 15,990,000
+      });
+    });
+
+    it("«با نرخ امروز» با نرخ تازه حساب می‌شود و قیمت ذخیره‌شده عوض نمی‌شود", () => {
+      const { s } = setup();
+      s.saveProduct({ input: shoes, title: "Belo", link: "", note: "" });
+      s.setRouteRate(route, "7000");
+      const [belo] = s.listProducts();
+      const saved = belo!.saved.find((x) => x.routeId === route)!;
+      const now = belo!.today.find((x) => x.routeId === route)!;
+      expect(saved.routeRate).toBe(6490);
+      expect(saved.salePrice).toBe(15_990_000);
+      expect(now.routeRate).toBe(7000);
+      expect(now.salePrice).toBe(17_490_000); // 1,989.06 × 7,000 + 650,000 = 14,573,420 → 14,573,000 × 1.17
+    });
+
+    it("جست‌وجو در عنوان و یادداشت، و فیلتر دسته", () => {
+      const { s } = setup();
+      s.saveProduct({ input: shoes, title: "U.S. Polo Belo", link: "", note: "مشکی" });
+      s.saveProduct({ input: { sourcePrice: "300", categoryId: "tshirt" }, title: "Tudors تیشرت", link: "", note: "سفید" });
+      expect(s.listProducts({ query: "polo" }).map((p) => p.title)).toEqual(["U.S. Polo Belo"]);
+      expect(s.listProducts({ query: "سفید" }).map((p) => p.title)).toEqual(["Tudors تیشرت"]);
+      expect(s.listProducts({ categoryId: "shoes" }).map((p) => p.title)).toEqual(["U.S. Polo Belo"]);
+    });
+
+    it("ویرایش با حساب دوباره همان کالا را به‌روز می‌کند؛ حذف پاکش می‌کند", () => {
+      const { s } = setup();
+      const id = s.saveProduct({ input: shoes, title: "Belo", link: "", note: "" });
+      s.setRouteRate(route, "7000");
+      s.updateProduct(id, { input: { ...shoes, sourcePrice: "1000" }, title: "Belo ۴۲", link: "", note: "" });
+      const [p] = s.listProducts();
+      expect(p!.id).toBe(id);
+      expect(p!.title).toBe("Belo ۴۲");
+      expect(p!.input.sourcePrice).toBe("1000");
+      expect(p!.saved.find((x) => x.routeId === route)!.routeRate).toBe(7000);
+      expect(s.getProduct(id)?.title).toBe("Belo ۴۲");
+      s.deleteProduct(id);
+      expect(s.listProducts()).toEqual([]);
+      expect(s.getProduct(id)).toBeUndefined();
+    });
+
+    it("کالایی که حساب نمی‌شود ذخیره هم نمی‌شود", () => {
+      const { s } = setup();
+      expect(() => s.saveProduct({ input: { sourcePrice: "abc", categoryId: "shoes" }, title: "", link: "", note: "" })).toThrow(UserError);
+      expect(s.listProducts()).toEqual([]);
+    });
+  });
+
   it("وزن‌های پیش‌فرض طبق پژوهش و وزن‌های واقعی واسطه؛ کاپشن دو دسته است", () => {
     const weights = Object.fromEntries(
       studio().listCategories().map((c) => [c.name, c.defaultWeightGrams]),

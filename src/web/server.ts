@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { createStudio, type SettingsInput } from "../core/studio.ts";
+import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
 import { networkInterfaces } from "node:os";
@@ -43,6 +43,9 @@ const emptyValues: FormValues = {
   marginFixedToman: "",
   discounted: false,
   originalPrice: "",
+  title: "",
+  note: "",
+  productId: "",
 };
 
 createServer(async (req, res) => {
@@ -138,6 +141,42 @@ createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/products") {
+      const values = readPriceForm(await readBody(req));
+      const product = toProductInput(values);
+      try {
+        if (values.productId) studio.updateProduct(Number(values.productId), product);
+        else studio.saveProduct(product);
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, { ...baseState(), values, error: e.message });
+      }
+      res.writeHead(303, { location: "/products?saved=1" }).end();
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/products/delete") {
+      const form = new URLSearchParams(await readBody(req));
+      studio.deleteProduct(Number(form.get("id")));
+      res.writeHead(303, { location: "/products" }).end();
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/products") {
+      const query = url.searchParams.get("q") ?? "";
+      const categoryId = url.searchParams.get("category") ?? "";
+      return sendPage(res, {
+        ...baseState(),
+        page: "products",
+        products: {
+          list: studio.listProducts({ query, categoryId }),
+          query,
+          categoryId,
+          ...(url.searchParams.get("saved") ? { message: "✓ ذخیره شد." } : {}),
+        },
+      });
+    }
+
     if (req.method === "POST" && url.pathname === "/results") {
       const values = readPriceForm(await readBody(req));
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -159,6 +198,19 @@ createServer(async (req, res) => {
 
     if (req.method === "POST") {
       state.values = readPriceForm(await readBody(req));
+      Object.assign(state, priceForm(state.values));
+    } else if (req.method === "GET" && url.searchParams.has("edit")) {
+      // باز کردن کالای ذخیره‌شده برای دیدن یا ویرایش؛ حساب با نرخ امروز.
+      const product = studio.getProduct(Number(url.searchParams.get("edit")));
+      if (!product) return notFound(res);
+      state.values = {
+        ...emptyValues,
+        ...Object.fromEntries(Object.entries(product.input).map(([k, v]) => [k, v])),
+        link: product.link,
+        title: product.title,
+        note: product.note,
+        productId: String(product.id),
+      };
       Object.assign(state, priceForm(state.values));
     } else if (req.method === "GET" && url.searchParams.has("link")) {
       // افزونه‌ی Chrome استودیو را با مقدارهای خوانده‌شده از صفحه‌ی Trendyol باز می‌کند.
@@ -197,6 +249,9 @@ function readPriceForm(body: string): FormValues {
     marginFixedToman: form.get("marginFixedToman") ?? "",
     discounted: form.get("discounted") === "on",
     originalPrice: form.get("originalPrice") ?? "",
+    title: form.get("title") ?? "",
+    note: form.get("note") ?? "",
+    productId: form.get("productId") ?? "",
   };
 }
 
@@ -227,6 +282,18 @@ function baseState(): PageState {
       .map((s) => ({ ...s, history: studio.routeRateHistory(s.routeId) })),
     values: { ...emptyValues },
   };
+}
+
+/** فقط فیلدهای قیمت‌گذاری، بدون فیلدهای خالی؛ همان چیزی که با کالا ذخیره می‌شود. */
+function toProductInput(v: FormValues) {
+  const input: PriceInput = { sourcePrice: v.sourcePrice, categoryId: v.categoryId };
+  if (v.weightKg) input.weightKg = v.weightKg;
+  if (v.volumeMl) input.volumeMl = v.volumeMl;
+  if (v.marginPercent) input.marginPercent = v.marginPercent;
+  if (v.marginFixedToman) input.marginFixedToman = v.marginFixedToman;
+  if (v.discounted) input.discounted = true;
+  if (v.originalPrice) input.originalPrice = v.originalPrice;
+  return { input, title: v.title, link: v.link, note: v.note };
 }
 
 /** صفحه‌ی تنظیمات با بخش «دسترسی از گوشی». */

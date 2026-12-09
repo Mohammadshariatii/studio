@@ -1,4 +1,4 @@
-import type { Category, PurchaseRoute, RouteRate, StudioStore } from "./model.ts";
+import type { Category, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
 import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
 
 /** ذخیره‌سازی در حافظه‌ی موقت، با داده‌ی اولیه؛ برای تست‌ها. */
@@ -8,6 +8,8 @@ export function createMemoryStore(): StudioStore {
   const rates: RouteRate[] = structuredClone(seedRouteRates);
 
   let settings = structuredClone(seedSettings);
+  let products: StoredProduct[] = [];
+  let nextId = 1;
 
   return {
     getSettings: () => structuredClone(settings),
@@ -39,5 +41,19 @@ export function createMemoryStore(): StudioStore {
       if (i >= 0) rates.splice(i, 1);
       rates.push({ ...rate });
     },
+    insertProduct(p) {
+      const id = nextId++;
+      products.push(structuredClone({ ...p, id }));
+      return id;
+    },
+    replaceProduct(p) {
+      products = products.map((x) => (x.id === p.id ? structuredClone(p) : x));
+    },
+    deleteProduct(id) {
+      products = products.filter((x) => x.id !== id);
+    },
+    getProduct: (id) => structuredClone(products.find((x) => x.id === id)),
+    listProducts: () =>
+      structuredClone(products).sort((a, b) => b.savedAt.localeCompare(a.savedAt) || b.id - a.id),
   };
 }

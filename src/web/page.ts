@@ -1,5 +1,6 @@
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
-import type { AppliedMargin, PriceInput, RoutePricing, RouteRateStatus } from "../core/studio.ts";
+import type { AppliedMargin, PriceInput, ProductView, RoutePricing, RouteRateStatus } from "../core/studio.ts";
+import type { SavedRoutePrice } from "../core/model.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const decimalFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
@@ -28,6 +29,12 @@ export function escapeHtml(s: string): string {
 /** مقدارهای فرم قیمت‌گذاری، همان‌طور که کاربر تایپ کرده. */
 export interface FormValues extends Required<PriceInput> {
   link: string;
+  /** اسم کالا برای ذخیره (افزونه از برند و عنوان Trendyol پر می‌کند). */
+  title: string;
+  /** یادداشت آزاد کالا، مثل رنگ و سایز. */
+  note: string;
+  /** وقتی یک کالای ذخیره‌شده ویرایش می‌شود. */
+  productId: string;
 }
 
 /** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
@@ -37,7 +44,9 @@ export interface RateStatusView extends RouteRateStatus {
 
 export interface PageState {
   /** صفحه‌ی اصلی فقط قیمت‌گذاری است؛ تنظیمات صفحه‌ی جداست. */
-  page?: "main" | "settings" | "login";
+  page?: "main" | "settings" | "login" | "products";
+  /** صفحه‌ی «کالاها». */
+  products?: { list: ProductView[]; query: string; categoryId: string; message?: string };
   /** بخش «دسترسی از گوشی» در تنظیمات (فقط روی خود مک). */
   phone?: PhoneAccessView;
   /** صفحه‌ی ورود گوشی. */
@@ -102,6 +111,20 @@ main { max-width: 560px; margin: 0 auto; padding: 16px; }
 h1 { font-size: 1.3rem; margin: 0; }
 .top { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 16px; }
 .top a { color: var(--accent); text-decoration: none; font-weight: 700; }
+.top nav { display: flex; gap: 16px; }
+.save-box { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
+#save-product { margin-top: 12px; background: var(--card); color: var(--accent); border: 1px solid var(--accent); }
+.product h2 a { color: inherit; }
+.meta { color: var(--muted); font-size: .85rem; margin: 0 0 6px; }
+.up { color: var(--bad); }
+.down { color: var(--accent); }
+.actions { display: flex; gap: 8px; margin-top: 8px; }
+.actions a, .actions button { flex: 1; text-align: center; margin: 0; padding: 8px; border-radius: 8px; font-size: .9rem; }
+.actions a { border: 1px solid var(--accent); color: var(--accent); text-decoration: none; font-weight: 700; }
+.actions form { flex: 1; padding: 0; border: 0; margin: 0; background: none; }
+.actions button { width: 100%; background: none; color: var(--bad); border: 1px solid var(--line); }
+.search { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+.search button { grid-column: 1 / -1; margin-top: 4px; }
 form, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
 label { display: block; font-size: .9rem; color: var(--muted); margin: 12px 0 4px; }
 label:first-child { margin-top: 0; }
@@ -151,12 +174,22 @@ summary { cursor: pointer; }
 <body>
 <main>
 ${state.page === "login" ? `<header class="top"><h1>استودیو</h1></header>
-${renderLogin(state)}` : `<header class="top"><h1>${state.page === "settings" ? "تنظیمات" : "قیمت‌گذاری"}</h1>${
-    state.page === "settings" ? `<a href="/">← برگشت</a>` : `<a href="/settings">تنظیمات</a>`
+${renderLogin(state)}` : `<header class="top"><h1>${
+    { settings: "تنظیمات", products: "کالاها" }[state.page as string] ?? "قیمت‌گذاری"
+  }</h1>${
+    state.page === "settings" || state.page === "products"
+      ? `<a href="/">← برگشت</a>`
+      : `<nav><a href="/products">کالاها</a><a href="/settings">تنظیمات</a></nav>`
   }</header>
-${state.page === "settings" ? renderSettings(state) + renderPhoneAccess(state.phone) : renderMain(state, options)}`}
+${
+  state.page === "settings"
+    ? renderSettings(state) + renderPhoneAccess(state.phone)
+    : state.page === "products"
+      ? renderProducts(state)
+      : renderMain(state, options)
+}`}
 </main>
-${state.page === "settings" || state.page === "login" ? "" : `<script>${quickModeScript}</script>`}
+${state.page === "main" || state.page === undefined ? `<script>${quickModeScript}</script>` : ""}
 </body>
 </html>`;
 }
@@ -193,6 +226,15 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
     <label for="link">لینک کالا</label>
     <input id="link" name="link" type="url" dir="ltr" value="${escapeHtml(v.link)}" placeholder="https://www.trendyol.com/…">
   </details>
+
+  <div class="save-box">
+    <label for="title">اسم کالا</label>
+    <input id="title" name="title" value="${escapeHtml(v.title)}" placeholder="مثلاً U.S. Polo کفش Belo">
+    <label for="note">یادداشت (رنگ، سایز، …)</label>
+    <input id="note" name="note" value="${escapeHtml(v.note)}" placeholder="مثلاً مشکی، ۴۱">
+    <input type="hidden" name="productId" value="${escapeHtml(v.productId)}">
+    <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
+  </div>
 
   <button id="price-submit" type="submit">حساب کن</button>
 </form>
@@ -241,7 +283,11 @@ const quickModeScript = `
   category.addEventListener("change", () => {
     try { localStorage.setItem(KEY, category.value); } catch {}
   });
-  form.addEventListener("submit", (e) => { e.preventDefault(); update(); });
+  form.addEventListener("submit", (e) => {
+    if (e.submitter && e.submitter.id === "save-product") return; // ذخیره، فرم واقعی می‌فرستد
+    e.preventDefault();
+    update();
+  });
 })();
 `;
 
@@ -330,6 +376,57 @@ function renderSettings(state: PageState): string {
     ${categoryRows}
   </details>
 </section>`;
+}
+
+const savedAtFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+  timeZone: "Asia/Tehran",
+  day: "numeric",
+  month: "long",
+});
+
+/** صفحه‌ی «کالاها»: جست‌وجو، فیلتر دسته و فهرست، جدیدترین اول. */
+function renderProducts(state: PageState): string {
+  const p = state.products ?? { list: [], query: "", categoryId: "" };
+  const names = new Map(state.categories.map((c) => [c.id, c.name]));
+  const options = state.categories
+    .map((c) => `<option value="${escapeHtml(c.id)}"${c.id === p.categoryId ? " selected" : ""}>${escapeHtml(c.name)}</option>`)
+    .join("");
+  const money = (n: number | null) => (n === null ? "منتظر استعلام" : `${tomanFormat.format(n)} تومان`);
+  const line = (saved: SavedRoutePrice, today: SavedRoutePrice | undefined, many: boolean) => {
+    const diff = today && today.salePrice !== null && saved.salePrice !== null ? today.salePrice - saved.salePrice : 0;
+    const now = !today
+      ? `<span class="up">امروز حساب نشد</span>`
+      : diff === 0
+        ? `امروز همان`
+        : `امروز <b class="${diff > 0 ? "up" : "down"}">${money(today.salePrice)}</b>`;
+    return `<div class="row"><span>${many ? escapeHtml(saved.routeName) + ": " : ""}قیمت ذخیره‌شده <b>${money(saved.salePrice)}</b></span><span>${now}</span></div>`;
+  };
+  const cards = p.list
+    .map((item) => {
+      const title = item.title || "بی‌نام";
+      const many = item.saved.length > 1;
+      return `<section class="card product">
+  <h2>${item.link ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
+  <p class="meta">${escapeHtml(names.get(item.categoryId) ?? item.categoryId)} · ${savedAtFormat.format(new Date(item.savedAt))}${item.note ? ` · ${escapeHtml(item.note)}` : ""}</p>
+  ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many)).join("")}
+  <div class="actions">
+    <a href="/?edit=${item.id}">باز کردن</a>
+    <form method="post" action="/products/delete" onsubmit="return confirm('این کالا حذف شود؟')">
+      <input type="hidden" name="id" value="${item.id}">
+      <button type="submit">حذف</button>
+    </form>
+  </div>
+</section>`;
+    })
+    .join("");
+  const filtered = Boolean(p.query || p.categoryId);
+  return `${p.message ? `<p class="card ok">${escapeHtml(p.message)}</p>` : ""}
+<form class="search" method="get" action="/products">
+  <input name="q" value="${escapeHtml(p.query)}" placeholder="جست‌وجو در اسم و یادداشت" aria-label="جست‌وجو">
+  <select name="category" aria-label="دسته"><option value="">همه‌ی دسته‌ها</option>${options}</select>
+  <button type="submit">جست‌وجو</button>
+</form>
+${cards || `<p class="card note-card">${filtered ? "کالایی با این جست‌وجو نیست." : "هنوز کالایی ذخیره نشده. در صفحه‌ی قیمت‌گذاری، پایین فرم «ذخیره در کالاها» را بزن."}</p>`}`;
 }
 
 /** دسترسی از گوشی: رمز، آدرس و QR کد. */

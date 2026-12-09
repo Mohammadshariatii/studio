@@ -3,6 +3,8 @@ import {
   type Margin,
   type MarginTier,
   type RouteRate,
+  type SavedRoutePrice,
+  type StoredProduct,
   type StudioStore,
 } from "./model.ts";
 import { toMinorUnits } from "./numbers.ts";
@@ -31,6 +33,22 @@ export interface PriceInput {
   discounted?: boolean;
   /** قیمت خط‌خورده‌ی Trendyol (لیر)؛ برای «قیمت قبل» و درصد آف در پست. */
   originalPrice?: string;
+}
+
+/** کالایی که ذخیره یا ویرایش می‌شود. */
+export interface ProductInput {
+  input: PriceInput;
+  title: string;
+  link: string;
+  /** یادداشت آزاد، مثل رنگ و سایز. */
+  note: string;
+}
+
+/** کالای ذخیره‌شده با قیمت همان لحظه (saved) و قیمت با نرخ و تنظیمات امروز (today). */
+export interface ProductView extends StoredProduct {
+  input: PriceInput & Record<string, string | boolean>;
+  /** اگر امروز حساب نشود (مثلاً دسته پاک شده)، خالی. */
+  today: SavedRoutePrice[];
 }
 
 /** تغییر تنظیمات قیمت‌گذاری، همان‌طور که کاربر تایپ کرده؛ فیلدهای نیامده عوض نمی‌شوند. */
@@ -222,6 +240,60 @@ export function createStudio({ store, clock }: StudioDeps) {
       store.saveRouteRate({ routeId, date: tehranDate(clock()), toman });
     },
 
+    /** کالا را با قیمت‌های همین لحظه ذخیره می‌کند؛ اگر حساب نشود، ذخیره هم نمی‌شود. */
+    saveProduct(p: ProductInput): number {
+      return store.insertProduct(this.snapshotProduct(p));
+    },
+
+    /** ویرایش با حساب دوباره به نرخ امروز؛ شناسه همان می‌ماند. */
+    updateProduct(id: number, p: ProductInput) {
+      if (!store.getProduct(id)) throw new UserError("این کالا پیدا نشد.");
+      store.replaceProduct({ ...this.snapshotProduct(p), id });
+    },
+
+    deleteProduct: (id: number) => store.deleteProduct(id),
+
+    getProduct(id: number): ProductView | undefined {
+      const p = store.getProduct(id);
+      return p ? this.withToday(p) : undefined;
+    },
+
+    /** کالاها، جدیدترین اول؛ با جست‌وجو در عنوان، یادداشت و لینک، و فیلتر دسته. */
+    listProducts(filter: { query?: string; categoryId?: string } = {}): ProductView[] {
+      const q = normalize(filter.query ?? "");
+      return store
+        .listProducts()
+        .filter((p) => !filter.categoryId || p.categoryId === filter.categoryId)
+        .filter((p) => !q || normalize(`${p.title} ${p.note} ${p.link}`).includes(q))
+        .map((p) => this.withToday(p));
+    },
+
+    snapshotProduct(p: ProductInput): Omit<StoredProduct, "id"> {
+      const routes = this.priceProduct(p.input).routes;
+      const input = Object.fromEntries(
+        Object.entries(p.input).filter(([, v]) => v !== undefined && v !== ""),
+      ) as Record<string, string | boolean>;
+      return {
+        savedAt: clock().toISOString(),
+        categoryId: p.input.categoryId,
+        title: p.title.trim(),
+        link: p.link.trim(),
+        note: p.note.trim(),
+        input,
+        saved: routes.map(toSavedRoutePrice),
+      };
+    },
+
+    withToday(p: StoredProduct): ProductView {
+      let today: SavedRoutePrice[] = [];
+      try {
+        today = this.priceProduct(p.input as unknown as PriceInput).routes.map(toSavedRoutePrice);
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+      }
+      return { ...p, input: p.input as ProductView["input"], today };
+    },
+
     priceProduct(input: PriceInput) {
       const today = tehranDate(clock());
       const kurus = toMinorUnits(input.sourcePrice, 2);
@@ -323,6 +395,24 @@ export function createStudio({ store, clock }: StudioDeps) {
       return { routes };
     },
   };
+}
+
+function toSavedRoutePrice(r: RoutePricing): SavedRoutePrice {
+  return {
+    routeId: r.routeId,
+    routeName: r.routeName,
+    routeRate: r.routeRate.toman,
+    rateDate: r.routeRate.date,
+    routePrice: r.routePrice,
+    landedCost: r.sale?.landedCost ?? null,
+    salePrice: r.sale?.salePrice ?? null,
+    profit: r.sale?.profit ?? null,
+  };
+}
+
+/** برای جست‌وجو: حروف کوچک، با İ و ı ترکی برابر i. */
+function normalize(s: string): string {
+  return s.replace(/İ/g, "i").toLowerCase().replace(/ı/g, "i").trim();
 }
 
 /** سود تایپ‌شده (درصد و مبلغ ثابت)؛ اگر هر دو خالی است null، وگرنه خانه‌ی خالی صفر است. */
