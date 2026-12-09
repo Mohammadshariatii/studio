@@ -29,6 +29,8 @@ export interface PriceInput {
   marginFixedToman?: string;
   /** کالا تخفیف خورده؛ سود دسته یا پله‌ها به‌اندازه‌ی «سود اضافه‌ی تخفیف» بیشتر می‌شود. */
   discounted?: boolean;
+  /** قیمت خط‌خورده‌ی Trendyol (لیر)؛ برای «قیمت قبل» و درصد آف در پست. */
+  originalPrice?: string;
 }
 
 /** تغییر تنظیمات قیمت‌گذاری، همان‌طور که کاربر تایپ کرده؛ فیلدهای نیامده عوض نمی‌شوند. */
@@ -66,6 +68,11 @@ export interface RoutePricing {
   shippingEstimated: boolean;
   /** قیمت تمام‌شده و قیمت فروش؛ تا قیمت روش معلوم نیست (کرایه‌ی استعلامی) null. */
   sale: SalePricing | null;
+  /**
+   * برای پست: قیمت خط‌خورده‌ی Trendyol با همان فرمول و سود عادی (بدون سود اضافه‌ی تخفیف)،
+   * و درصد آف قیمت فروش نسبت به آن، رو به پایین. وقتی قیمت قبل نیست یا بالاتر نیست، null.
+   */
+  beforeDiscount: { price: number; percentOff: number } | null;
   warnings: PricingWarning[];
 }
 
@@ -218,6 +225,7 @@ export function createStudio({ store, clock }: StudioDeps) {
     priceProduct(input: PriceInput) {
       const today = tehranDate(clock());
       const kurus = toMinorUnits(input.sourcePrice, 2);
+      const originalKurus = blank(input.originalPrice) ? 0 : toMinorUnits(input.originalPrice, 2);
       const category = store.listCategories().find((c) => c.id === input.categoryId);
       if (!category) throw new UserError(`دسته‌ی ناشناخته: ${input.categoryId}`);
       const settings = store.getSettings();
@@ -264,6 +272,7 @@ export function createStudio({ store, clock }: StudioDeps) {
               awaitingShippingQuote: true,
               shippingEstimated: false,
               sale: null,
+              beforeDiscount: null,
             };
           }
           const shippingEstimated = tariff.kind === "quote";
@@ -283,9 +292,16 @@ export function createStudio({ store, clock }: StudioDeps) {
             }
           }
           const step = route.roundDownTo * MILLI;
-          const routePrice = toWholeToman(Math.floor((goodsMilli + shippingMilli) / step) * step);
+          const routePriceOf = (goods: number) => toWholeToman(Math.floor((goods + shippingMilli) / step) * step);
+          const routePrice = routePriceOf(goodsMilli);
           const discounted = input.discounted ?? false;
           const sale = priceSale(routePrice, choice, discounted, settings);
+          let beforeDiscount: RoutePricing["beforeDiscount"] = null;
+          if (originalKurus > kurus) {
+            const before = priceSale(routePriceOf(originalKurus * rate.toman * 10), choice, false, settings);
+            const percentOff = Math.floor((1 - sale.salePrice / before.salePrice) * 100);
+            if (percentOff > 0) beforeDiscount = { price: before.salePrice, percentOff };
+          }
           // کالای ارزان با کف سود از رقبا گران‌تر درمی‌آید. کالای حراجی برند استثناست: سود بالا آنجا طبیعی است.
           if (!discounted && sale.profit * 2 > sale.landedCost) {
             warnings.push({
@@ -301,6 +317,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             awaitingShippingQuote: false,
             shippingEstimated,
             sale,
+            beforeDiscount,
           };
         });
       return { routes };

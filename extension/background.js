@@ -22,7 +22,7 @@ chrome.action.onClicked.addListener(async (tab) => {
           ),
       });
       if (!result) throw new Error("نتیجه‌ای برنگشت");
-      for (const k of ["sourcePrice", "categoryId", "weightKg", "volumeMl"]) {
+      for (const k of ["sourcePrice", "categoryId", "weightKg", "volumeMl", "originalPrice"]) {
         if (result[k]) params.set(k, result[k]);
       }
       note = describe(result);

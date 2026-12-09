@@ -102,6 +102,8 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .row span:first-child { color: var(--muted); }
 .hero { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 4px 0 2px; }
 .hero strong { font-size: 1.6rem; color: var(--accent); }
+.post-line { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--line); }
+.post-line s { opacity: .7; }
 .sub { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
 .sub b { color: var(--text); }
 .inline-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; padding: 0; border: 0; background: none; margin: 8px 0 0; }
@@ -145,7 +147,9 @@ ${state.page === "settings" ? "" : `<script>${quickModeScript}</script>`}
 /** صفحه‌ی اصلی: قیمت لیر و دسته، و جواب. بقیه زیر «بیشتر». */
 function renderMain(state: PageState, options: string): string {
   const v = state.values;
-  const more = Boolean(v.weightKg || v.volumeMl || v.discounted || v.marginPercent || v.marginFixedToman);
+  const more = Boolean(
+    v.weightKg || v.volumeMl || v.discounted || v.marginPercent || v.marginFixedToman || v.originalPrice,
+  );
   return `${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 <div class="workspace">
@@ -159,6 +163,8 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
   <details${more ? " open" : ""}>
     <summary>بیشتر (وزن، حجم، تخفیف، سود دلخواه)</summary>
     <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
+    <label for="originalPrice">قیمت قبل از تخفیف (لیر)</label>
+    <input id="originalPrice" name="originalPrice" inputmode="decimal" value="${escapeHtml(v.originalPrice)}" placeholder="قیمت خط‌خورده؛ برای «قیمت قبل» در پست">
     <label for="weightKg">وزن (کیلو)</label>
     <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن معمول دسته">
     <label for="volumeMl">حجم عطر (میل)</label>
@@ -361,7 +367,8 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const hero = !sale
     ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
     : `<div class="hero"><span>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</span><strong>${money(sale.salePrice)}</strong></div>
-  <p class="sub">برایت تمام می‌شود <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b></p>`;
+  <p class="sub">برایت تمام می‌شود <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b></p>
+  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b> · <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`;
   return `<section class="card">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}

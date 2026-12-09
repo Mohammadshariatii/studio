@@ -262,6 +262,17 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.sale?.salePrice).toBe(17_990_000); // 13,558,000 × 1.32 = 17,896,560
     });
 
+    it("قیمت قبل از تخفیف Trendyol با همان فرمول به تومان می‌رسد و درصد آف حساب می‌شود (برای پست)", () => {
+      const shoes = { sourcePrice: "1989.06", categoryId: "shoes", discounted: true };
+      const r = intermediary(studio().priceProduct({ ...shoes, originalPrice: "4000" }));
+      // قبل: ۴٬۰۰۰ × ۶٬۴۹۰ + ۶۵۰٬۰۰۰ = ۲۶٬۶۱۰٬۰۰۰؛ با سود عادی ۱۷٪ = ۳۱٬۱۳۳٬۷۰۰، رُند بالا ۳۱٬۴۹۰٬۰۰۰.
+      // الان ۱۷٬۹۹۰٬۰۰۰؛ آف = ۴۲٫۸٪ که رو به پایین ۴۲ گفته می‌شود تا ادعا بزرگ‌تر از واقعیت نباشد.
+      expect(r.beforeDiscount).toEqual({ price: 31_490_000, percentOff: 42 });
+      // بدون قیمت قبل، یا وقتی قیمت قبل بالاتر نیست، چیزی برای پست نیست.
+      expect(intermediary(studio().priceProduct(shoes)).beforeDiscount).toBeNull();
+      expect(intermediary(studio().priceProduct({ ...shoes, originalPrice: "1989.06" })).beforeDiscount).toBeNull();
+    });
+
     it("سود بیشتر از نصف قیمت تمام‌شده هشدار «احتمالاً گران‌تر از رقبا» می‌دهد", () => {
       const kinds = (input: Parameters<ReturnType<typeof studio>["priceProduct"]>[0]) =>
         intermediary(studio().priceProduct(input)).warnings.map((w) => w.kind);

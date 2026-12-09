@@ -36,6 +36,7 @@ const emptyValues: FormValues = {
   marginPercent: "",
   marginFixedToman: "",
   discounted: false,
+  originalPrice: "",
 };
 
 createServer(async (req, res) => {
@@ -148,6 +149,7 @@ function readPriceForm(body: string): FormValues {
     marginPercent: form.get("marginPercent") ?? "",
     marginFixedToman: form.get("marginFixedToman") ?? "",
     discounted: form.get("discounted") === "on",
+    originalPrice: form.get("originalPrice") ?? "",
   };
 }
 
