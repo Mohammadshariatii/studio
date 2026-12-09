@@ -23,6 +23,16 @@ export interface ProductFacts {
   reviewSizes?: { size: string; count: number }[];
   /** ایرادهای پرتکرار در خلاصه‌ی نظرها. */
   complaints?: Complaint[];
+  /** رنگ‌های کالا با قیمت به لیر؛ «popular» برچسب «Popüler» خود Trendyol است. */
+  colors?: ColorOption[];
+}
+
+interface ColorOption {
+  name: string;
+  price: number;
+  popular?: boolean;
+  current?: boolean;
+  link?: string;
 }
 
 type SellerBadge = "fast" | "authorized";
@@ -37,7 +47,7 @@ const COMPLAINT_TEXT: Record<Complaint, string> = {
 };
 
 export interface Insight {
-  topic: "seller" | "demand" | "age" | "size" | "complaints" | "stock" | "cheaper";
+  topic: "seller" | "demand" | "age" | "size" | "color" | "complaints" | "stock" | "cheaper";
   tone: "good" | "info" | "warn";
   title: string;
   detail?: string;
@@ -100,6 +110,21 @@ export function parseProductFacts(json: string): ProductFacts {
     const known = r.complaints.filter((c): c is Complaint => typeof c === "string" && c in COMPLAINT_TEXT);
     if (known.length) f.complaints = [...new Set(known)];
   }
+  if (Array.isArray(r.colors)) {
+    const colors: ColorOption[] = [];
+    for (const x of r.colors.slice(0, 20)) {
+      if (!x || typeof x !== "object") continue;
+      const c = x as Record<string, unknown>;
+      const name = text(c.name, 30);
+      if (!name || typeof c.price !== "number" || !(c.price > 0 && c.price < 10_000_000)) continue;
+      const color: ColorOption = { name, price: c.price };
+      if (c.popular === true) color.popular = true;
+      if (c.current === true) color.current = true;
+      if (typeof c.link === "string" && /^https:\/\/www\.trendyol\.com\//.test(c.link)) color.link = c.link.slice(0, 500);
+      colors.push(color);
+    }
+    if (colors.length) f.colors = colors;
+  }
   return f;
 }
 
@@ -120,6 +145,8 @@ export function productInsights(
   if (age) out.push(age);
   const size = sizeInsight(facts);
   if (size) out.push(size);
+  const color = colorInsight(facts);
+  if (color) out.push(color);
   if (facts.complaints?.length) {
     out.push({
       topic: "complaints",
@@ -248,6 +275,41 @@ function sizeInsight(f: ProductFacts): Insight | undefined {
   if (popularGone) notes.push("سایز محبوب تمام شده؛ احتمالاً بقیه هم زود تمام می‌شوند");
   else if (mostlyGone) notes.push("بیشتر سایزها تمام شده؛ پیش‌فروش فقط برای سایزهای موجود");
   return { topic: "size", tone: popularGone || mostlyGone || !inStock.length && !!f.sizes ? "warn" : "info", title, detail: `${notes.join("؛ ")}.` };
+}
+
+const lira = (n: number) => `${fa.format(n)} لیر`;
+
+/**
+ * رنگ پرطرفدار (برچسب «Popüler» خود Trendyol) و رنگی که از نظر سود بهتر است:
+ * رنگ ارزان‌تر با همان قیمت فروش سود بیشتری می‌دهد. فروش هر رنگ را Trendyol نشان نمی‌دهد،
+ * پس «کم‌فروش» حدس زده نمی‌شود.
+ */
+function colorInsight(f: ProductFacts): Insight | undefined {
+  const colors = f.colors;
+  if (!colors || colors.length < 2) return undefined;
+  const names = (list: ColorOption[]) => list.map((c) => c.name).join("، ");
+  const popular = colors.filter((c) => c.popular);
+  const cheapest = Math.min(...colors.map((c) => c.price));
+  const cheap = colors.filter((c) => c.price === cheapest);
+  const dear = colors.filter((c) => c.price > cheapest * 1.02);
+  const notes: string[] = [];
+  if (!dear.length) {
+    notes.push(`قیمت همه‌ی رنگ‌ها یکی است (${lira(cheapest)})؛ از نظر سود فرقی ندارند`);
+    if (popular.length) notes.push("رنگ پرطرفدار را پست کن");
+  } else {
+    // رنگ پرطرفدار و ارزان بهترین است؛ اگر نیست، ارزان‌ترین‌ها.
+    const best = popular.filter((c) => c.price === cheapest);
+    notes.push(`از نظر سود بهترند: ${names(best.length ? best : cheap)} (${lira(cheapest)})`);
+    notes.push(
+      `گران‌تر: ${dear.map((c) => `${c.name} (${lira(c.price)})`).join("، ")}؛ با همان قیمت فروش سود کمتری دارد، جدا قیمت بده`,
+    );
+  }
+  return {
+    topic: "color",
+    tone: "info",
+    title: popular.length ? `رنگ پرطرفدار: ${names(popular)}` : `${fa.format(colors.length)} رنگ دارد`,
+    detail: `${notes.join("؛ ")}.`,
+  };
 }
 
 /** از این کمتر صرفه‌جویی ارزش عوض کردن برند را ندارد. */

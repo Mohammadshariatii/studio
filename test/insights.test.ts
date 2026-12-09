@@ -141,3 +141,33 @@ describe("نظر استودیو از صفحه‌ی نظرها", () => {
     expect(f.reviewSizes).toEqual([{ size: "L", count: 3 }]);
   });
 });
+
+describe("رنگ پرطرفدار و پیشنهاد از نظر سود", () => {
+  const colors = [
+    { name: "Bordo", price: 919.6, popular: true },
+    { name: "Siyah", price: 919.6, popular: true, current: true },
+    { name: "Lacivert", price: 919.6 },
+    { name: "Mor", price: 2299 },
+  ];
+
+  it("رنگ‌های پرطرفدار، ارزان‌ترین‌ها و رنگ گران‌تر", () => {
+    const c = topic(productInsights({ colors }, {}), "color")!;
+    expect(c.title).toBe("رنگ پرطرفدار: Bordo، Siyah");
+    expect(c.detail).toContain("از نظر سود بهترند: Bordo، Siyah");
+    expect(c.detail).toContain("گران‌تر: Mor");
+  });
+
+  it("وقتی قیمت همه یکی است، سود فرقی ندارد", () => {
+    const c = topic(productInsights({ colors: colors.slice(0, 3) }, {}), "color")!;
+    expect(c.detail).toContain("قیمت همه‌ی رنگ‌ها یکی است");
+  });
+
+  it("یک رنگ تنها نظری ندارد", () => {
+    expect(topic(productInsights({ colors: colors.slice(0, 1) }, {}), "color")).toBeUndefined();
+  });
+
+  it("فقط رنگ‌های درست پذیرفته می‌شوند", () => {
+    const f = parseProductFacts(JSON.stringify({ colors: [...colors, { name: "", price: 5 }, { name: "X", price: -1 }, { name: "Y" }] }));
+    expect(f.colors).toEqual(colors);
+  });
+});

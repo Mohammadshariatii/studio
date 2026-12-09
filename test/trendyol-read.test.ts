@@ -454,3 +454,20 @@ describe("صفحه‌ی نظرهای Trendyol", () => {
     expect(readTrendyol("", "rengi soldu, tüylendi").facts?.complaints).toBeUndefined();
   });
 });
+
+const colorsHtml = readFileSync(new URL("./fixtures/trendyol-colors.html", import.meta.url), "utf8");
+
+describe("رنگ‌های کالا (صفحه‌ی واقعی Pierre Cardin)", () => {
+  it("همه‌ی رنگ‌ها با قیمت، لینک و برچسب «Popüler»", () => {
+    const colors = readTrendyol(colorsHtml, "").facts!.colors as { name: string; price: number; popular?: boolean; current?: boolean; link?: string }[];
+    expect(colors).toHaveLength(10);
+    expect(colors.filter((c) => c.popular).map((c) => c.name)).toEqual(["Bordo", "Siyah"]);
+    expect(colors.find((c) => c.current)).toMatchObject({ name: "Siyah", price: 919.6 });
+    expect(colors.find((c) => c.name === "Mor")).toMatchObject({ price: 2299 });
+    expect(colors.find((c) => c.name === "Koyu Yeşil")!.link).toContain("-p-1221237102");
+  });
+
+  it("صفحه‌ی تک‌رنگ رنگ ندارد", () => {
+    expect(readTrendyol("", "").facts?.colors).toBeUndefined();
+  });
+});

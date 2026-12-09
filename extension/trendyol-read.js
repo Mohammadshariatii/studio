@@ -275,6 +275,8 @@
     const f = { ...(facts ?? {}), ...textFacts(text) };
     const bought = reviewSizes(html);
     if (bought) f.reviewSizes = bought;
+    const colors = colorOptions(html);
+    if (colors) f.colors = colors;
     const cut = attributes[lower("Kalıp")];
     if (cut && !/belirtilmemi/i.test(cut)) f.cut = cut.trim().slice(0, 30);
     if (Object.keys(f).length) result.facts = f;
@@ -382,6 +384,49 @@
     // با چند نظر محدود، شمارش معنی ندارد.
     if (total < 5) return undefined;
     return [...counts].map(([size, count]) => ({ size, count })).sort((a, b) => b.count - a.count).slice(0, 15);
+  }
+
+  /** «Koyu Yeşil» و «koyu-yesil» هر دو → «koyuyesil». */
+  const colorKey = (s) =>
+    lower(s).replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ö/g, "o").replace(/ş/g, "s").replace(/ü/g, "u").replace(/[^a-z0-9]/g, "");
+  const titleCase = (slug) => slug.split(/[-\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+
+  /**
+   * رنگ‌های کالا: قیمت و لینک هر رنگ از ProductGroup (hasVariant)،
+   * اسم درست و برچسب «Popüler» از دکمه‌های انتخاب رنگ صفحه.
+   */
+  function colorOptions(html) {
+    const group = ldJson(html).find((x) => x?.["@type"] === "ProductGroup" && Array.isArray(x.hasVariant));
+    if (!group) return undefined;
+    const offerOf = (item) => (Array.isArray(item.offers) ? item.offers[0] : item.offers);
+    const fromLd = [group, ...group.hasVariant]
+      .filter((v) => typeof v?.color === "string" && v.color.trim())
+      .map((v, i) => {
+        const offer = offerOf(v);
+        const c = { key: colorKey(v.color), name: titleCase(v.color.trim()), price: toNumber(offer?.price) };
+        const link = typeof offer?.url === "string" && /^https:\/\/www\.trendyol\.com\//.test(offer.url) ? offer.url : undefined;
+        if (link) c.link = link;
+        if (i === 0) c.current = true;
+        return c;
+      })
+      .filter((c) => c.price);
+    const buttons = [];
+    for (const m of html.matchAll(/<button\b[^>]*class="image-box-image-box[^"]*"[^>]*>/g)) {
+      const title = decode(/\btitle="([^"]+)"/.exec(m[0])?.[1] ?? "").trim();
+      const after = html.slice(m.index + m[0].length, m.index + m[0].length + 80);
+      if (title) buttons.push({ key: colorKey(title), name: title, popular: /^<div class="trend-badge/.test(after) });
+    }
+    const out = [];
+    const used = new Set();
+    for (const b of buttons) {
+      const c = fromLd.find((x) => x.key === b.key && !used.has(x));
+      if (!c) continue;
+      used.add(c);
+      out.push({ ...c, name: b.name, ...(b.popular ? { popular: true } : {}) });
+    }
+    for (const c of fromLd) if (!used.has(c)) out.push(c);
+    if (out.length < 2) return undefined;
+    return out.slice(0, 20).map(({ key, ...c }) => c);
   }
 
   const decode = (t) =>
