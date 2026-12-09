@@ -272,6 +272,9 @@ summary { cursor: pointer; font-weight: 600; }
 .price-tag small { font-size: .85rem; font-weight: 600; opacity: .8; }
 .price-tag strong { font-size: clamp(1.9rem, 5vw, 2.5rem); font-weight: 900; line-height: 1.15; letter-spacing: -.01em; }
 .price-tag strong span { font-size: .45em; font-weight: 700; margin-right: 4px; }
+.price-tag .was { font-size: 1rem; line-height: 1.3; }
+.price-tag .was s { opacity: .65; text-decoration-thickness: 2px; }
+.price-tag .was b { margin-right: 6px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--saffron); font-size: .8rem; }
 .price-tag.waiting { background: var(--line); color: var(--muted); }
 .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
 .stat { flex: 1 1 140px; padding: 8px 12px; border-radius: 10px; background: var(--canvas); }
@@ -663,7 +666,11 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
 
   const hero = !sale
     ? `<div class="price-tag waiting"><small>قیمت فروش</small><strong>منتظر استعلام کرایه</strong></div>`
-    : `<div class="price-tag"><small>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</small><strong>${tomanFormat.format(sale.salePrice)}<span>تومان</span></strong></div>
+    : `<div class="price-tag"><small>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</small>${
+      r.beforeDiscount
+        ? `<span class="was"><s>${tomanFormat.format(r.beforeDiscount.price)}</s> <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></span>`
+        : ""
+    }<strong>${tomanFormat.format(sale.salePrice)}<span>تومان</span></strong></div>
   <div class="stats">
     <p class="stat"><span>برایت تمام می‌شود</span><b>${money(sale.landedCost)}</b></p>
     <p class="stat profit"><span>سود تو</span><b>${money(sale.profit)}</b></p>
