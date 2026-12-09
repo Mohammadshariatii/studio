@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../core/similar.ts";
+import { parseProductFacts, productInsights } from "../core/insights.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -83,6 +84,8 @@ const emptyValues: FormValues = {
   productId: "",
   similar: "",
   source: "",
+  facts: "",
+  brand: "",
 };
 
 // آدرسی که افزونه با کالاهای یک صفحه (تا ۱۵۰ کارت) می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
@@ -318,6 +321,17 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     if (state.values.similar) state.similar = studio.compareSimilar(parseSimilarCards(state.values.similar));
     // افزونه روی صفحه‌ی جست‌وجو یا حراج (نه صفحه‌ی کالا) فقط کارت‌ها را می‌فرستد.
     if (state.values.source) state.listing = guessSearchFilter(state.values.source);
+    // نظر استودیو درباره‌ی کالا: فروشنده، تقاضا، سایز و برند مشابه ارزان‌تر.
+    if (state.values.facts || state.similar?.length) {
+      const route = state.routes?.find((r) => r.sale) ?? state.routes?.[0];
+      const insights = productInsights(parseProductFacts(state.values.facts || "{}"), {
+        brand: state.values.brand,
+        categoryId: state.values.categoryId,
+        salePrice: route?.sale?.salePrice ?? null,
+        similar: state.similar,
+      });
+      if (insights.length) state.insights = insights;
+    }
     sendPage(res, state);
   } catch (e) {
     console.error(e);
@@ -345,6 +359,8 @@ function readPriceForm(body: string): FormValues {
     productId: form.get("productId") ?? "",
     similar: form.get("similar") ?? "",
     source: form.get("source") ?? "",
+    facts: form.get("facts") ?? "",
+    brand: form.get("brand") ?? "",
   };
 }
 

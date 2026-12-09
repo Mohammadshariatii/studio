@@ -1,6 +1,7 @@
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import type { AppliedMargin, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
 import type { SavedRoutePrice } from "../core/model.ts";
+import type { Insight } from "../core/insights.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const decimalFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 });
@@ -39,6 +40,10 @@ export interface FormValues extends Required<PriceInput> {
   similar: string;
   /** صفحه‌ی جست‌وجو یا حراج Trendyol که افزونه کارت‌هایش را فرستاده (نه صفحه‌ی کالا). */
   source: string;
+  /** نشانه‌های صفحه‌ی کالا (فروشنده، تقاضا، سایز؛ JSON افزونه). */
+  facts: string;
+  /** برند کالا، برای مقایسه با فروشنده و برندهای مشابه. */
+  brand: string;
 }
 
 /** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
@@ -69,6 +74,8 @@ export interface PageState {
   error?: string;
   /** کالاهای مشابه همان صفحه‌ی Trendyol، مرتب از بهترین. */
   similar?: SimilarOffer[];
+  /** نظر استودیو درباره‌ی خود کالا. */
+  insights?: Insight[];
   /** کارت‌ها از صفحه‌ی جست‌وجو آمده‌اند؛ متن جست‌وجو و دسته‌ی حدس‌زده برای پیش‌فرض فیلترها. */
   listing?: { query?: string; categoryId?: string };
   /** فرم «پیدا کردن حراج» وقتی خطا داشت (مثلاً برند خالی). */
@@ -326,6 +333,14 @@ summary { cursor: pointer; font-weight: 600; }
 .similar-profit { font-size: .85rem; color: var(--muted); }
 .similar-open { font-size: .85rem; }
 .similar-row[hidden] { display: none; }
+.insight-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.insight { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; border-radius: 12px; background: var(--canvas); border-inline-start: 4px solid var(--line); }
+.insight-good { border-inline-start-color: var(--accent); }
+.insight-warn { border-inline-start-color: var(--caution); }
+.insight-icon { font-size: 1.15rem; line-height: 1.4; }
+.insight-title { margin: 0; font-weight: 700; color: var(--text); }
+.insight-detail { margin: 3px 0 0; font-size: .88rem; color: var(--muted); }
+.insight a { font-size: .85rem; }
 .similar-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: end; font-size: .85rem; }
 .similar-actions form, .find-form { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; }
 .link-button { width: auto; margin: 0; padding: 0; background: none; border: 0; color: var(--accent); font-weight: 400; text-decoration: underline; }
@@ -439,6 +454,8 @@ ${state.listing ? renderSimilar(state) : ""}
     ${v.flash ? `<input type="hidden" name="flash" value="1">` : ""}
     ${v.similar ? `<input type="hidden" name="similar" value="${escapeHtml(v.similar)}">` : ""}
     ${v.source ? `<input type="hidden" name="source" value="${escapeHtml(v.source)}">` : ""}
+    ${v.facts ? `<input type="hidden" name="facts" value="${escapeHtml(v.facts)}">` : ""}
+    ${v.brand ? `<input type="hidden" name="brand" value="${escapeHtml(v.brand)}">` : ""}
     <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
   </div>
 
@@ -446,6 +463,7 @@ ${state.listing ? renderSimilar(state) : ""}
 </form>
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 </div>
+${renderInsights(state.insights)}
 ${state.listing ? "" : renderSimilar(state)}
 ${renderFind(state)}
 <div id="rates">${state.rates.map(renderRateStatus).join("")}</div>`;
@@ -477,6 +495,34 @@ ${f.error ? `<p class="error" role="alert">${escapeHtml(f.error)}</p>` : ""}
   <label>برای<select name="gender">${genders}</select></label>
   <button type="submit">جست‌وجو در Trendyol</button>
 </form>
+</section>`;
+}
+
+const INSIGHT_ICON: Record<Insight["topic"], string> = {
+  seller: "🏪",
+  demand: "🔥",
+  age: "🕒",
+  size: "📏",
+  stock: "⏳",
+  cheaper: "💡",
+};
+
+/** «درباره‌ی این کالا»: فروشنده، تقاضا، تازگی، سایز، موجودی و برند مشابه ارزان‌تر. */
+function renderInsights(list: Insight[] | undefined): string {
+  if (!list?.length) return "";
+  const items = list
+    .map(
+      (x) => `<li class="insight insight-${x.tone}">
+  <span class="insight-icon" aria-hidden="true">${INSIGHT_ICON[x.topic]}</span>
+  <div><p class="insight-title">${escapeHtml(x.title)}</p>${x.detail ? `<p class="insight-detail">${escapeHtml(x.detail)}</p>` : ""}${
+    x.link ? `<a href="${escapeHtml(x.link)}" target="_blank" rel="noopener noreferrer">دیدن در Trendyol</a>` : ""
+  }</div>
+</li>`,
+    )
+    .join("");
+  return `<section class="card insights" aria-labelledby="insights-h">
+<h2 id="insights-h">درباره‌ی این کالا</h2>
+<ul class="insight-list">${items}</ul>
 </section>`;
 }
 

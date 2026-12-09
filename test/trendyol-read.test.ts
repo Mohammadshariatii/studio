@@ -12,6 +12,7 @@ interface TrendyolRead {
   volumeMl?: string;
   originalPrice?: string;
   flash?: boolean;
+  facts?: Record<string, unknown>;
 }
 const { readTrendyol } = (
   globalThis as unknown as { StudioTrendyol: { readTrendyol(html: string, text: string): TrendyolRead } }
@@ -302,6 +303,12 @@ describe("کارت‌های کالاهای مشابه (Benzer Ürünler)", () =>
     expect(cards[0]!.link).toBe("https://www.trendyol.com/u-s-polo-assn/erkek-siyah-mont-50312003-vr046-p-1052930950");
   });
 
+  it("پول برگشتی Plus («70,89 TL Kazanç») قیمت نیست", () => {
+    const html = '<a href="/marka/kazak-p-123" title="Kazak"><span>Sepette</span> 1.200 TL</a><div>Sepete Ekle 70,89 TL Kazanç</div>';
+    expect(readProductCards(html)[0]).toMatchObject({ sourcePrice: "1200" });
+    expect(readProductCards(html)[0]!.originalPrice).toBeUndefined();
+  });
+
   it("صفحه‌ی بی‌کارت، فهرست خالی", () => {
     expect(readProductCards("<html><body>404</body></html>")).toEqual([]);
   });
@@ -348,5 +355,59 @@ describe("کارت‌های صفحه‌ی جست‌وجوی Trendyol (نمونه
     expect(byId("1110427079")!.categoryId).toBe("tshirt"); // Deniz Şortu
     expect(byId("856784372")!.categoryId).toBe("sweatpants"); // JOG PANT
     expect(byId("1253875972")!.categoryId).toBe("cosmetics"); // Body Mist
+  });
+});
+
+describe("نشانه‌های کالا، فروشنده و سایز (صفحه‌ی واقعی)", () => {
+  // متن نمایش‌داده‌ی صفحه همان‌طور که در Chrome دیده می‌شود (بدون آدرس تحویل).
+  const tudorsText = "Renk: Siyah\nPopüler\nPopüler Beden: L\nS\nM\nL\nXL\n2XL\nKullanıcıların çoğu kendi bedeninizi almanızı öneriyor.";
+  const montText = "Renk: SIYAH\nPopüler Beden: 46\nBeden Tablosu\n44\n46\nKullanıcıların çoğu bir beden büyük almanızı öneriyor.";
+
+  it("فروشنده: اسم، امتیاز و نشان‌ها", () => {
+    expect(readTrendyol(tudorsHtml, "").facts).toMatchObject({
+      seller: { name: "Tudors", score: 9.5, badges: ["fast"] },
+    });
+    expect(readTrendyol(realPerfumeHtml, "").facts).toMatchObject({
+      seller: { name: "Smella Kozmetik", badges: ["fast", "authorized"] },
+    });
+  });
+
+  it("تقاضا: امتیاز، نظرها، فروش ۳ روز، پسندیده‌ها، رتبه‌ی پرفروش", () => {
+    expect(readTrendyol(tudorsHtml, "").facts).toMatchObject({
+      rating: 4.6,
+      reviews: 198,
+      sold3d: 250,
+      favorites: 20666,
+      inBasket: 3200,
+      bestSellerRank: 3,
+    });
+    const mont = readTrendyol(montHtml, "").facts!;
+    expect(mont).toMatchObject({ rating: 4.3, reviews: 26, favorites: 4281 });
+    expect(mont.sold3d).toBeUndefined();
+    expect(mont.bestSellerRank).toBeUndefined();
+  });
+
+  it("سایزها: موجود و تمام‌شده، محبوب، راهنمای سایز، دوخت و موجودی کم", () => {
+    const tudors = readTrendyol(tudorsHtml, tudorsText).facts!;
+    expect(tudors).toMatchObject({
+      sizes: [
+        { size: "S", inStock: false },
+        { size: "M", inStock: true },
+        { size: "L", inStock: true },
+        { size: "XL", inStock: true },
+        { size: "2XL", inStock: true },
+      ],
+      popularSize: "L",
+      fit: "true",
+      cut: "Slim Fit",
+    });
+    expect(tudors.lastFew).toBeUndefined();
+    const mont = readTrendyol(montHtml, montText).facts!;
+    expect(mont).toMatchObject({ popularSize: "46", fit: "large", lastFew: 1 });
+    expect(mont.cut).toBeUndefined(); // «Belirtilmemiş» یعنی نامعلوم
+  });
+
+  it("عطر سایز ندارد", () => {
+    expect(readTrendyol(realPerfumeHtml, "").facts!.sizes).toBeUndefined();
   });
 });

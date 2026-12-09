@@ -53,6 +53,9 @@ chrome.action.onClicked.addListener(async (tab) => {
         if (result[k]) params.set(k, result[k]);
       }
       if (result.flash) params.set("flash", "1");
+      if (result.brand) params.set("brand", result.brand);
+      // فروشنده، تقاضا، سایزها؛ استودیو از روی این‌ها نظر می‌دهد.
+      if (result.facts) params.set("facts", JSON.stringify(result.facts));
       // کالاهای مشابه زیر همین صفحه؛ استودیو آن‌ها را حساب و مرتب می‌کند.
       if (result.similar?.length) params.set("similar", JSON.stringify(result.similar.slice(0, MAX_CARDS).map(shorten)));
       const name = [result.brand, result.title].filter(Boolean).join(" ");

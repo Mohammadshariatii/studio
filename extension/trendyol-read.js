@@ -180,7 +180,7 @@
     const winnerPrices = [];
     const winnerOriginals = [];
     const attributes = {};
-    let title, brand, flash;
+    let title, brand, flash, facts;
     const path = [];
 
     for (const state of pageStates(html)) {
@@ -206,6 +206,7 @@
         if (was && now && was > now) winnerOriginals.push(was);
       }
       if (winnerVariant?.isFlash === true) flash = true;
+      if (!facts && state.product) facts = productFacts(state.product);
       walk(product, (node) => {
         for (const k of ["sellingPrice", "discountedPrice", "basketPrice"]) {
           const v = priceValue(node[k]);
@@ -270,7 +271,73 @@
     }
     // قیمت موقت (Flaş) ممکن است تا موقع سفارش عوض شود.
     if (flash) result.flash = true;
+    const f = { ...(facts ?? {}), ...textFacts(text) };
+    const cut = attributes[lower("Kalıp")];
+    if (cut && !/belirtilmemi/i.test(cut)) f.cut = cut.trim().slice(0, 30);
+    if (Object.keys(f).length) result.facts = f;
     return result;
+  }
+
+  /** «250+»، «3,2B» (هزار)، «1,1M» (میلیون) → عدد. */
+  function socialCount(raw) {
+    const m = /^(\d+(?:,\d+)?)\s*(B|M|K)?\+?$/i.exec(String(raw ?? "").trim());
+    if (!m) return undefined;
+    const n = Number(m[1].replace(",", "."));
+    const unit = { b: 1000, k: 1000, m: 1000000 }[(m[2] ?? "").toLowerCase()] ?? 1;
+    return Math.round(n * unit);
+  }
+
+  /** فروشنده، امتیاز، فروش و موجودی سایزها از داده‌ی صفحه‌ی کالا. */
+  function productFacts(product) {
+    const f = {};
+    const rating = Number(product.ratingScore?.averageRating);
+    if (rating > 0) f.rating = Math.round(rating * 10) / 10;
+    const reviews = product.ratingScore?.commentCount;
+    if (Number.isInteger(reviews)) f.reviews = reviews;
+    if (Number.isInteger(product.favoriteCount)) f.favorites = product.favoriteCount;
+    const merchant = product.merchantListing?.merchant;
+    if (merchant?.name) {
+      const seller = { name: String(merchant.name).slice(0, 60), badges: [] };
+      const score = Number(merchant.sellerScore?.value);
+      if (score > 0) seller.score = score;
+      for (const b of merchant.merchantBadges ?? []) {
+        const img = String(b?.webImageUrl ?? "");
+        if (/hizli-satici/.test(img)) seller.badges.push("fast");
+        if (/yetkili/.test(img)) seller.badges.push("authorized");
+      }
+      f.seller = seller;
+    }
+    for (const list of Object.values(product.socialProofV2?.data?.socialProofs ?? {})) {
+      for (const { key, value } of Array.isArray(list) ? list : []) {
+        const n = socialCount(value);
+        if (n === undefined) continue;
+        if (key === "orderCountL3D") f.sold3d = n;
+        if (key === "basketCount") f.inBasket = n;
+      }
+    }
+    for (const byListing of Object.values(product.socialProofV2?.data?.listings ?? {})) {
+      for (const l of Object.values(byListing ?? {})) {
+        if (l?.sellingOut && Number.isInteger(l.availableQuantity)) f.lastFew = l.availableQuantity;
+      }
+    }
+    const rank = (product.categoryTopRankings ?? []).find((r) => r?.name === "bestSeller")?.order;
+    if (Number.isInteger(rank)) f.bestSellerRank = rank;
+    const sizes = (product.variants ?? [])
+      .filter((v) => typeof v?.value === "string" && v.value.trim())
+      .map((v) => ({ size: v.value.trim().slice(0, 12), inStock: v.inStock === true }));
+    if (sizes.length > 1) f.sizes = sizes.slice(0, 30);
+    return f;
+  }
+
+  /** سایز محبوب و راهنمای سایز خریدارها، از متن نمایش‌داده‌ی صفحه. */
+  function textFacts(text) {
+    const f = {};
+    const popular = /Popüler Beden:\s*([^\s]{1,12})/.exec(text ?? "")?.[1];
+    if (popular) f.popularSize = popular;
+    if (/bir beden büyük/i.test(text ?? "")) f.fit = "large";
+    else if (/bir beden küçük/i.test(text ?? "")) f.fit = "small";
+    else if (/kendi bedeninizi/i.test(text ?? "")) f.fit = "true";
+    return f;
   }
 
   const decode = (t) =>
@@ -301,6 +368,8 @@
       const withoutCoupons = text
         .replace(/Kod:[^|]*?[İi]ndirim/g, " ")
         .replace(/\d[\d.,]*\s*TL\s*Kupon/gi, " ")
+        // پول برگشتی Plus («70,89 TL Kazanç») و «Plus ile 50 TL kazan» قیمت کالا نیستند.
+        .replace(/\d[\d.,]*\s*TL\s*Kazan/gi, " ")
         // قیمت هر دانه‌ی بسته‌ی چندتایی («460,32 TL /adet») قیمت خط‌خورده نیست.
         .replace(/\d[\d.,]*\s*TL\s*\/\s*adet/gi, " ").replace(/\d[\d.,]*\s*TL\s*['’]\S*/g, " ");
       const prices = [...withoutCoupons.matchAll(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*TL\b(?!\s*[İi]ndirim)/g)]
