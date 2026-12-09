@@ -266,6 +266,7 @@ summary { cursor: pointer; font-weight: 600; }
 /* نتیجه: قیمت فروش روی اتیکت زعفرانی */
 .route-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .route-head h2 { margin: 0; }
+.ladder-note { margin: -6px 0 12px; font-size: .78rem; color: var(--muted); }
 .ladder { margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .step { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .step:last-child { border-bottom: 0; }
@@ -673,14 +674,15 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const goodsOff =
     r.originalGoodsToman !== null ? Math.floor((1 - r.goodsToman / r.originalGoodsToman) * 100) : 0;
   const ladder = `<dl class="ladder">
-    ${r.originalGoodsToman !== null ? `<div class="step was"><dt>قیمت کالا بدون تخفیف</dt><dd><s>${money(r.originalGoodsToman)}</s></dd></div>` : ""}
-    <div class="step"><dt>${r.originalGoodsToman !== null ? "قیمت کالا با تخفیف" : "قیمت کالا"}${goodsOff > 0 ? ` <em>${tomanFormat.format(goodsOff)}٪ تخفیف</em>` : ""}</dt><dd>${money(r.goodsToman)}</dd></div>
+    ${r.originalGoodsToman !== null ? `<div class="step was"><dt>مبلغ کالا بدون تخفیف</dt><dd><s>${money(r.originalGoodsToman)}</s></dd></div>` : ""}
+    <div class="step"><dt>${r.originalGoodsToman !== null ? "مبلغ کالا با تخفیف" : "مبلغ کالا"}${goodsOff > 0 ? ` <em>${tomanFormat.format(goodsOff)}٪ تخفیف</em>` : ""}</dt><dd>${money(r.goodsToman)}</dd></div>
     ${
       sale
         ? `<div class="step sale"><dt>قیمت فروش تو${r.shippingEstimated ? " (تخمینی)" : ""}</dt><dd>${money(sale.salePrice)}</dd></div>`
         : `<div class="step sale waiting"><dt>قیمت فروش تو</dt><dd>منتظر استعلام کرایه</dd></div>`
     }
-  </dl>`;
+  </dl>
+  <p class="ladder-note">مبلغ کالا یعنی قیمت لیر × نرخ واسطه، بدون کرایه و سود.</p>`;
   const stats = sale
     ? `<div class="stats">
     <p class="stat"><span>برایت تمام می‌شود</span><b>${money(sale.landedCost)}</b></p>
