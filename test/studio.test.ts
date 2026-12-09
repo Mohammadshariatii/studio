@@ -344,6 +344,24 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(intermediary(studio().priceProduct({ ...shoes, originalPrice: "1989.06" })).beforeDiscount).toBeNull();
     });
 
+    it("با تیک تخفیف، قیمت فروش از قیمت تمام‌شده‌ی بی‌تخفیف کالا بالاتر نمی‌رود", () => {
+      // Converse با ۲۰٪ تخفیف: سود اضافه‌ی تخفیف (۱۷٪ + ۱۵٪) قیمت را به ۱۶٬۹۹۰٬۰۰۰ می‌رساند،
+      // ولی همین کالا بی‌حراج ۲٬۲۹۹ × ۶٬۴۹۰ + ۶۵۰٬۰۰۰ = ۱۵٬۵۷۰٬۰۰۰ تمام می‌شد.
+      // پس سقف ۱۵٬۴۹۰٬۰۰۰ است (بزرگ‌ترین قیمت رُند زیر آن).
+      const converse = { sourcePrice: "1839.2", categoryId: "shoes", discounted: true, originalPrice: "2299" };
+      const r = intermediary(studio().priceProduct(converse));
+      expect(r.sale?.salePrice).toBe(15_490_000);
+      expect(r.sale?.profit).toBe(15_490_000 - 12_586_000);
+      expect(r.sale?.cappedAtUndiscounted).toBe(true);
+      // سقف هیچ‌وقت قیمت را از قیمت عادی (بدون تیک) پایین‌تر نمی‌برد.
+      const normal = intermediary(studio().priceProduct({ ...converse, discounted: false }));
+      expect(normal.sale?.salePrice).toBe(14_990_000);
+      // حراج بزرگ به سقف نمی‌رسد.
+      const big = intermediary(studio().priceProduct({ ...converse, originalPrice: "5000" }));
+      expect(big.sale?.salePrice).toBe(16_990_000);
+      expect(big.sale?.cappedAtUndiscounted).toBe(false);
+    });
+
     it("مبلغ کالا بدون تخفیف هم جدا نشان داده می‌شود (قیمت خط‌خورده × نرخ، بدون کرایه)", () => {
       const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };
       const r = intermediary(studio().priceProduct({ ...shoes, originalPrice: "4000" }));

@@ -669,6 +669,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
     rows.push(["سود", renderMargin(sale.margin, settings)]);
   }
   if (sale?.roundingGain) rows.push(["رُند کردن", `+${money(sale.roundingGain)}`]);
+  if (sale?.cappedAtUndiscounted) rows.push(["سقف قیمت", "تا قیمت تمام‌شده‌ی همین کالا بدون حراج پایین آمد"]);
 
   // چینش از بالا به پایین: قیمت کالا بی‌تخفیف، با تخفیف، قیمت فروش، بعد تمام‌شده و سود.
   const goodsOff =

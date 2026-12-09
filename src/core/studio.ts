@@ -10,7 +10,7 @@ import {
 import { toMinorUnits } from "./numbers.ts";
 import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
-import { priceSale, type MarginChoice } from "./pricing.ts";
+import { capDiscountedSale, priceSale, type MarginChoice } from "./pricing.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -111,6 +111,8 @@ export interface SalePricing {
   realMarginPercent: number;
   /** مبلغی که رُند کردن قیمت فروش به سود اضافه کرده. */
   roundingGain: number;
+  /** با تیک تخفیف، قیمت به سقف «تمام‌شده‌ی بی‌تخفیف» خورد و پایین آمد. */
+  cappedAtUndiscounted: boolean;
 }
 
 /**
@@ -370,10 +372,14 @@ export function createStudio({ store, clock }: StudioDeps) {
           const routePriceOf = (goods: number) => toWholeToman(Math.floor((goods + shippingMilli) / step) * step);
           const routePrice = routePriceOf(goodsMilli);
           const discounted = input.discounted ?? false;
-          const sale = priceSale(routePrice, choice, discounted, settings);
+          let sale = priceSale(routePrice, choice, discounted, settings);
           let beforeDiscount: RoutePricing["beforeDiscount"] = null;
           if (originalKurus > kurus) {
             const before = priceSale(routePriceOf(originalKurus * rate.toman * 10), choice, false, settings);
+            if (discounted) {
+              const normal = priceSale(routePrice, choice, false, settings);
+              sale = capDiscountedSale(sale, normal.salePrice, before.landedCost, settings.saleRounding);
+            }
             const percentOff = Math.floor((1 - sale.salePrice / before.salePrice) * 100);
             if (percentOff > 0) beforeDiscount = { price: before.salePrice, percentOff };
           }

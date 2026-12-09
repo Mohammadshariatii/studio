@@ -32,6 +32,41 @@ export function roundUpSalePrice(toman: number, pattern: SaleRounding): number {
   throw new Error("unreachable");
 }
 
+/** بزرگ‌ترین عدد ≤ مبلغ که با الگو جور است؛ قرینه‌ی roundUpSalePrice. */
+export function roundDownSalePrice(toman: number, pattern: SaleRounding): number {
+  const endings = pattern === "490-990" ? [990_000, 490_000] : [990_000];
+  const base = Math.floor(toman / MILLION) * MILLION;
+  for (const millions of [base, base - MILLION]) {
+    for (const ending of endings) {
+      if (millions + ending <= toman) return millions + ending;
+    }
+  }
+  return 0;
+}
+
+/**
+ * سقف سود اضافه‌ی تخفیف: قیمت فروش با تیک تخفیف از قیمت تمام‌شده‌ی همان کالا بدون حراج بالاتر نمی‌رود،
+ * ولی از قیمت عادی (بدون تیک) هم پایین‌تر نمی‌آید.
+ */
+export function capDiscountedSale(
+  sale: SalePricing,
+  normalSalePrice: number,
+  undiscountedLanded: number,
+  pattern: SaleRounding,
+): SalePricing {
+  const limit = Math.max(normalSalePrice, roundDownSalePrice(undiscountedLanded, pattern));
+  if (sale.salePrice <= limit) return sale;
+  const profit = limit - sale.landedCost;
+  return {
+    ...sale,
+    salePrice: limit,
+    profit,
+    realMarginPercent: (profit / limit) * 100,
+    roundingGain: 0,
+    cappedAtUndiscounted: true,
+  };
+}
+
 /** پله‌ای که قیمت تمام‌شده در آن است، با کف پله؛ مرز هر پله جزو همان پله است. */
 export function tierFor(landedCost: number, tiers: MarginTier[]): AppliedTier {
   const i = tiers.findIndex((t) => t.upToToman === null || landedCost <= t.upToToman);
@@ -81,5 +116,6 @@ export function priceSale(
     profit,
     realMarginPercent: (profit / salePrice) * 100,
     roundingGain: salePrice - beforeRounding,
+    cappedAtUndiscounted: false,
   };
 }
