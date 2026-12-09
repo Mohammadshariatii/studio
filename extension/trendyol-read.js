@@ -157,7 +157,7 @@
     const prices = [];
     const originals = [];
     const attributes = {};
-    let title, brand;
+    let title, brand, flash;
     const path = [];
 
     for (const state of pageStates(html)) {
@@ -169,13 +169,20 @@
         path.push(...hierarchy.split("/").map((s) => s.trim()).filter(Boolean));
       }
       // صفحه‌ی فعلی: قیمت فروشنده‌ی برنده. discountedPrice همان «Sepette» است و sellingPrice قیمت خط‌خورده.
-      const winner = product.merchantListing?.winnerVariant?.price;
+      // قیمت مخصوص Plus (tyPlusCouponApplicablePrice) فقط وقتی کالا مشمول Plus است؛ واسطه با همین می‌خرد.
+      const winnerVariant = product.merchantListing?.winnerVariant;
+      const winner = winnerVariant?.price;
       if (winner) {
-        const v = priceValue(winner.discountedPrice);
-        if (v) prices.push(v);
+        const now = priceValue(winner.discountedPrice);
+        if (now) prices.push(now);
+        if (winnerVariant.isTyPlusEligible) {
+          const plus = priceValue(winner.tyPlusCouponApplicablePrice);
+          if (plus) prices.push(plus);
+        }
         const was = priceValue(winner.sellingPrice);
-        if (was) originals.push(was);
+        if (was && now && was > now) originals.push(was);
       }
+      if (winnerVariant?.isFlash === true) flash = true;
       walk(product, (node) => {
         for (const k of ["sellingPrice", "discountedPrice", "basketPrice"]) {
           const v = priceValue(node[k]);
@@ -211,13 +218,10 @@
       }
     }
 
-    // قیمت سبد خود کالا در داده‌ی صفحه هست؛ «Sepette»های متن بیشتر مال کالاهای پیشنهادی‌اند،
-    // پس فقط وقتی داده‌ی صفحه قیمت ندارد به کار می‌آیند. قیمت Plus در داده‌ی صفحه نیست و از متن خوانده می‌شود،
-    // ولی قیمتی کمتر از نصف قیمت خود کالا مال کالای دیگری است.
-    const pagePrice = prices.length ? Math.min(...prices) : undefined;
+    // قیمت سبد و Plus خود کالا در داده‌ی صفحه هست. قیمت‌های متن صفحه بیشتر مال کالاهای پیشنهادی‌اند
+    // (صفحه‌ی واقعی ده‌ها «Plus'a Özel Sepette» دارد)، پس فقط وقتی داده‌ی صفحه قیمت ندارد به کار می‌آیند.
     const fromText = textPrices(text);
-    const extra = pagePrice === undefined ? [...fromText.plus, ...fromText.basket] : fromText.plus.filter((p) => p >= pagePrice / 2);
-    const all = [...prices, ...extra];
+    const all = prices.length ? prices : [...fromText.plus, ...fromText.basket];
     const price = all.length ? Math.min(...all) : undefined;
     const original = originals.length ? Math.max(...originals) : undefined;
 
@@ -239,6 +243,8 @@
     if (price !== undefined && original !== undefined && original > price) {
       result.originalPrice = asText(original);
     }
+    // قیمت موقت (Flaş) ممکن است تا موقع سفارش عوض شود.
+    if (flash) result.flash = true;
     return result;
   }
 

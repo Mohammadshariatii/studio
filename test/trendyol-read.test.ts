@@ -11,6 +11,7 @@ interface TrendyolRead {
   weightKg?: string;
   volumeMl?: string;
   originalPrice?: string;
+  flash?: boolean;
 }
 const { readTrendyol } = (
   globalThis as unknown as { StudioTrendyol: { readTrendyol(html: string, text: string): TrendyolRead } }
@@ -19,6 +20,30 @@ const { readTrendyol } = (
 const perfumeHtml = readFileSync(new URL("./fixtures/trendyol-perfume.html", import.meta.url), "utf8");
 // برش از صفحه‌ی واقعی Trendyol که کاربر ذخیره کرد (کاپشن U.S. Polo).
 const montHtml = readFileSync(new URL("./fixtures/trendyol-mont.html", import.meta.url), "utf8");
+// برش از صفحه‌ی واقعی ژاکت Tudors که قیمت مخصوص Plus دارد (همان استعلام واسطه: ۹۰۸٫۴۶ لیر).
+const tudorsHtml = readFileSync(new URL("./fixtures/trendyol-tudors-plus.html", import.meta.url), "utf8");
+
+describe("صفحه‌ی واقعی Trendyol با قیمت Plus (ژاکت Tudors)", () => {
+  it("قیمت Plus خود کالا را می‌خواند، همان که واسطه حساب کرد", () => {
+    const r = readTrendyol(tudorsHtml, "");
+    expect(r.sourcePrice).toBe("908.46");
+    expect(r.categoryId).toBe("knit");
+  });
+
+  it("قیمت Plus کالاهای پیشنهادی پایین صفحه را برنمی‌دارد", () => {
+    const text = "Plus'a Özel\n sepette \n908,46 TL\nPlus'a geç\nPlus'a Özel\nSepette\n489,69 TL\n499,68 TL";
+    expect(readTrendyol(tudorsHtml, text).sourcePrice).toBe("908.46");
+  });
+
+  it("وقتی تخفیفی نیست، «قیمت قبل از تخفیف» نمی‌دهد", () => {
+    expect(readTrendyol(tudorsHtml, "").originalPrice).toBeUndefined();
+  });
+
+  it("قیمت موقت (Flaş) را علامت می‌زند", () => {
+    expect(readTrendyol(tudorsHtml, "").flash).toBe(true);
+    expect(readTrendyol(montHtml, "").flash).toBeUndefined();
+  });
+});
 
 describe("صفحه‌ی واقعی Trendyol (کاپشن U.S. Polo)", () => {
   it("قیمت سبد، قیمت خط‌خورده، برند و مسیر دسته را می‌خواند", () => {
@@ -41,10 +66,6 @@ describe("صفحه‌ی واقعی Trendyol (کاپشن U.S. Polo)", () => {
     expect(readTrendyol(montHtml, text).sourcePrice).toBe("2024.98");
   });
 
-  it("قیمت مخصوص Plus در چند خط («Trendyol Plus'a Özel / Sepette / …») خوانده می‌شود", () => {
-    const text = "Trendyol Plus'a Özel\nSepette\n1.980,10 TL";
-    expect(readTrendyol(montHtml, text).sourcePrice).toBe("1980.1");
-  });
 });
 
 describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => {
@@ -58,9 +79,9 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     expect(r.originalPrice).toBe("8200"); // فقط نمایش؛ تیک تخفیف را خود کاربر می‌زند
   });
 
-  it("قیمت سبد یا Plus در متن صفحه اگر کمتر است، همان قیمت مبدأ است", () => {
+  it("وقتی داده‌ی صفحه قیمت ندارد، کمترین قیمت سبد یا Plus متن صفحه قیمت مبدأ است", () => {
     const text = "Bleu de Chanel\n8.200 TL\n7.450 TL\nSepette 7.190,50 TL\nPlus'a Özel 6.980,25 TL";
-    expect(readTrendyol(perfumeHtml, text).sourcePrice).toBe("6980.25");
+    expect(readTrendyol("<html></html>", text).sourcePrice).toBe("6980.25");
   });
 
   it("نقطه در قیمت ترکی جداکننده‌ی هزارگان است: «Sepette 7.450 TL» یعنی ۷٬۴۵۰", () => {
@@ -73,7 +94,7 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     expect(readTrendyol(perfumeHtml, text).sourcePrice).toBe("7450");
   });
 
-  it("قیمت سبدی که از نصف قیمت کالا کمتر است، مال کالای دیگری است", () => {
+  it("قیمت‌های متن صفحه، وقتی داده‌ی صفحه قیمت دارد، به کار نمی‌آیند", () => {
     expect(readTrendyol(perfumeHtml, "Plus'a Özel 1.200 TL").sourcePrice).toBe("7450");
   });
 

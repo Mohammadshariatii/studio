@@ -43,6 +43,7 @@ function describe(r) {
   if (r.originalPrice) {
     parts.push(`قیمت قبل از تخفیف ${fa.format(Number(r.originalPrice))} لیر (اگر واقعاً آف است، تیک «تخفیف خورده» را بزن)`);
   }
+  if (r.flash) parts.push("قیمت موقت (Flaş) است؛ پیش از سفارش دوباره چک کن");
   if (r.volumeMl) parts.push(`حجم ${fa.format(Number(r.volumeMl))} میل`);
   if (r.weightKg) parts.push(`وزن ${fa.format(Number(r.weightKg))} کیلو`);
   if (r.categoryPath.length) parts.push(`مسیر دسته: ${r.categoryPath.join(" / ")}`);
