@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../core/similar.ts";
-import { parseProductFacts, productInsights } from "../core/insights.ts";
+import { bestSizes, parseProductFacts, productInsights } from "../core/insights.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -86,6 +86,7 @@ const emptyValues: FormValues = {
   source: "",
   facts: "",
   brand: "",
+  bestSizes: "",
 };
 
 // آدرسی که افزونه با کالاهای یک صفحه (تا ۱۵۰ کارت) می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
@@ -299,6 +300,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
         link: product.link,
         title: product.title,
         note: product.note,
+        bestSizes: product.bestSizes,
         productId: String(product.id),
       };
       Object.assign(state, priceForm(state.values));
@@ -307,6 +309,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       state.values = readPriceForm(url.search.slice(1));
       // «note» آدرس پیام افزونه است، نه یادداشت کالا؛ نباید با کالا ذخیره شود.
       state.values.note = "";
+      if (!state.values.bestSizes && state.values.facts) state.values.bestSizes = bestSizes(parseProductFacts(state.values.facts));
       const note = url.searchParams.get("note");
       if (note) state.note = note;
       // فقط قیمتی که افزونه از خود صفحه خوانده ثبت می‌شود، نه عددی که کاربر تایپ کرده.
@@ -371,6 +374,7 @@ function readPriceForm(body: string): FormValues {
     source: form.get("source") ?? "",
     facts: form.get("facts") ?? "",
     brand: form.get("brand") ?? "",
+    bestSizes: form.get("bestSizes") ?? "",
   };
 }
 
@@ -425,7 +429,7 @@ function toProductInput(v: FormValues) {
   if (v.discounted) input.discounted = true;
   if (v.flash) input.flash = true;
   if (v.originalPrice) input.originalPrice = v.originalPrice;
-  return { input, title: v.title, link: v.link, note: v.note };
+  return { input, title: v.title, link: v.link, note: v.note, bestSizes: v.bestSizes };
 }
 
 /** صفحه‌ی تنظیمات با بخش «دسترسی از گوشی». */
@@ -498,7 +502,7 @@ function productsCsv(products: ReturnType<typeof studio.listProducts>): string {
     return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   const header = [
-    "تاریخ ذخیره", "اسم کالا", "دسته", "یادداشت", "لینک", "قیمت (لیر)", "قیمت قبل از تخفیف (لیر)",
+    "تاریخ ذخیره", "اسم کالا", "دسته", "یادداشت", "سایز پرفروش", "لینک", "قیمت (لیر)", "قیمت قبل از تخفیف (لیر)",
     "روش خرید", "نرخ ذخیره", "قیمت تمام‌شده‌ی ذخیره", "قیمت فروش ذخیره", "سود ذخیره", "قیمت فروش امروز",
   ];
   const names = new Map(studio.listCategories().map((c) => [c.id, c.name]));
@@ -506,7 +510,7 @@ function productsCsv(products: ReturnType<typeof studio.listProducts>): string {
     p.saved.map((s) => {
       const today = p.today.find((t) => t.routeId === s.routeId);
       return [
-        p.savedAt.slice(0, 10), p.title, names.get(p.categoryId) ?? p.categoryId, p.note, p.link, p.input.sourcePrice, p.input.originalPrice ?? "",
+        p.savedAt.slice(0, 10), p.title, names.get(p.categoryId) ?? p.categoryId, p.note, p.bestSizes, p.link, p.input.sourcePrice, p.input.originalPrice ?? "",
         s.routeName, s.routeRate, s.landedCost, s.salePrice, s.profit, today?.salePrice ?? "",
       ];
     }),

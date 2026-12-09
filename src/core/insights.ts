@@ -383,6 +383,18 @@ function discountInsight(f: ProductFacts, ctx: InsightContext): Insight | undefi
   };
 }
 
+/**
+ * سایز پرفروش برای فهرست کالاها: سایزهایی که خریدارها در نظرها گرفته‌اند (سهم ۱۰٪ به بالا، تا ۳ تا)،
+ * وگرنه «Popüler Beden» صفحه. خالی یعنی معلوم نیست.
+ */
+export function bestSizes(f: ProductFacts): string {
+  if (f.reviewSizes?.length) {
+    const total = f.reviewSizes.reduce((a, s) => a + s.count, 0);
+    return f.reviewSizes.filter((s) => s.count >= total * 0.1).slice(0, 3).map((s) => s.size).join("، ");
+  }
+  return f.popularSize ?? "";
+}
+
 /** از این کمتر صرفه‌جویی ارزش عوض کردن برند را ندارد. */
 const CHEAPER_SHARE = 0.1;
 

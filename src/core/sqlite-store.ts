@@ -152,15 +152,15 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     insertProduct(p) {
       const r = db
         .prepare(
-          "INSERT INTO products (saved_at, category_id, title, link, note, input, saved) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO products (saved_at, category_id, title, link, note, best_sizes, input, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .run(p.savedAt, p.categoryId, p.title, p.link, p.note, JSON.stringify(p.input), JSON.stringify(p.saved));
+        .run(p.savedAt, p.categoryId, p.title, p.link, p.note, p.bestSizes, JSON.stringify(p.input), JSON.stringify(p.saved));
       return Number(r.lastInsertRowid);
     },
     replaceProduct(p) {
       db.prepare(
-        "UPDATE products SET saved_at = ?, category_id = ?, title = ?, link = ?, note = ?, input = ?, saved = ? WHERE id = ?",
-      ).run(p.savedAt, p.categoryId, p.title, p.link, p.note, JSON.stringify(p.input), JSON.stringify(p.saved), p.id);
+        "UPDATE products SET saved_at = ?, category_id = ?, title = ?, link = ?, note = ?, best_sizes = ?, input = ?, saved = ? WHERE id = ?",
+      ).run(p.savedAt, p.categoryId, p.title, p.link, p.note, p.bestSizes, JSON.stringify(p.input), JSON.stringify(p.saved), p.id);
     },
     deleteProduct(id) {
       db.prepare("DELETE FROM products WHERE id = ?").run(id);
@@ -217,7 +217,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -231,6 +231,7 @@ function migrate(db: DatabaseSync) {
   migrateToV9(db);
   migrateToV10(db);
   migrateToV11(db);
+  migrateToV12(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -241,9 +242,25 @@ function rowToProduct(row: Record<string, unknown>): StoredProduct {
     title: String(row.title),
     link: String(row.link),
     note: String(row.note),
+    bestSizes: String(row.best_sizes ?? ""),
     input: JSON.parse(String(row.input)),
     saved: JSON.parse(String(row.saved)),
   };
+}
+
+/** نسخه‌ی ۱۲ (۲۰ آذر ۱۴۰۵): سایز پرفروش هر کالای ذخیره‌شده. */
+function migrateToV12(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 12) return;
+  const columns = db.prepare("PRAGMA table_info(products)").all().map((c) => c.name);
+  db.exec("BEGIN");
+  try {
+    if (!columns.includes("best_sizes")) db.exec("ALTER TABLE products ADD COLUMN best_sizes TEXT NOT NULL DEFAULT ''");
+    db.exec("PRAGMA user_version = 12");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 /** نسخه‌ی ۱۱ (۲۰ آذر ۱۴۰۵): قیمتی که هر روز برای هر کالای Trendyol دیده شد (تخفیف واقعی یا ظاهری). */

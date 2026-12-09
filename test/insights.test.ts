@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseProductFacts, productInsights, type ProductFacts } from "../src/core/insights.ts";
+import { bestSizes, parseProductFacts, productInsights, type ProductFacts } from "../src/core/insights.ts";
 import type { SimilarOffer } from "../src/core/studio.ts";
 
 const tudors: ProductFacts = {
@@ -222,5 +222,17 @@ describe("تخفیف واقعی یا ظاهری", () => {
   it("برچسب فقط عدد درست پذیرفته می‌شود", () => {
     expect(parseProductFacts(JSON.stringify({ lowestPriceDays: 10 })).lowestPriceDays).toBe(10);
     expect(parseProductFacts(JSON.stringify({ lowestPriceDays: -3 })).lowestPriceDays).toBeUndefined();
+  });
+});
+
+describe("سایز پرفروش برای فهرست کالاها", () => {
+  it("از سایزهایی که خریدارها گرفته‌اند (سهم ۱۰٪ به بالا، تا ۳ تا)", () => {
+    const facts = { reviewSizes: [{ size: "L", count: 15 }, { size: "XL", count: 7 }, { size: "M", count: 5 }, { size: "2XL", count: 2 }] };
+    expect(bestSizes(facts)).toBe("L، XL، M");
+  });
+
+  it("وگرنه «Popüler Beden» صفحه", () => {
+    expect(bestSizes({ popularSize: "M" })).toBe("M");
+    expect(bestSizes({})).toBe("");
   });
 });

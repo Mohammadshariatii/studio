@@ -142,6 +142,17 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       });
     });
 
+    it("سایز پرفروش با کالا ذخیره می‌شود و با ویرایش اسم می‌ماند", () => {
+      const { s } = setup();
+      s.saveProduct({ input: shoes, title: "سویشرت", link: "", note: "", bestSizes: "L، XL" });
+      const [p] = s.listProducts();
+      expect(p!.bestSizes).toBe("L، XL");
+      s.updateProduct(p!.id, { input: shoes, title: "سویشرت مشکی", link: "", note: "", bestSizes: "L، XL" });
+      expect(s.listProducts()[0]).toMatchObject({ title: "سویشرت مشکی", bestSizes: "L، XL", savedAt: p!.savedAt });
+      s.saveProduct({ input: shoes, title: "بی‌سایز", link: "", note: "" });
+      expect(s.listProducts()[0]!.bestSizes).toBe("");
+    });
+
     it("«با نرخ امروز» با نرخ تازه حساب می‌شود و قیمت ذخیره‌شده عوض نمی‌شود", () => {
       const { s } = setup();
       s.saveProduct({ input: shoes, title: "Belo", link: "", note: "" });

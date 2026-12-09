@@ -44,6 +44,8 @@ export interface FormValues extends Required<PriceInput> {
   facts: string;
   /** برند کالا، برای مقایسه با فروشنده و برندهای مشابه. */
   brand: string;
+  /** سایز پرفروش (از صفحه‌ی Trendyol پر می‌شود، قابل ویرایش). */
+  bestSizes: string;
 }
 
 /** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
@@ -451,6 +453,8 @@ ${state.listing ? renderSimilar(state) : ""}
     <input id="title" name="title" value="${escapeHtml(v.title)}" placeholder="مثلاً U.S. Polo کفش Belo">
     <label for="note">یادداشت (رنگ، سایز، …)</label>
     <input id="note" name="note" value="${escapeHtml(v.note)}" placeholder="مثلاً مشکی، ۴۱">
+    <label for="bestSizes">سایز پرفروش</label>
+    <input id="bestSizes" name="bestSizes" value="${escapeHtml(v.bestSizes)}" placeholder="مثلاً L، XL">
     <input type="hidden" name="productId" value="${escapeHtml(v.productId)}">
     ${v.flash ? `<input type="hidden" name="flash" value="1">` : ""}
     ${v.similar ? `<input type="hidden" name="similar" value="${escapeHtml(v.similar)}">` : ""}
@@ -832,6 +836,7 @@ function renderProducts(state: PageState): string {
     <li class="cat">${escapeHtml(names.get(item.categoryId) ?? item.categoryId)}</li>
     <li>${savedAtFormat.format(new Date(item.savedAt))}</li>
     ${item.note ? `<li>${escapeHtml(item.note)}</li>` : ""}
+    ${item.bestSizes ? `<li>سایز پرفروش: ${escapeHtml(item.bestSizes)}</li>` : ""}
   </ul>
   ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many)).join("")}
   <div class="actions">

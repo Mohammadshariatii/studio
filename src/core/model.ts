@@ -99,6 +99,8 @@ export interface StoredProduct {
   link: string;
   /** یادداشت آزاد، مثل رنگ و سایز. */
   note: string;
+  /** سایز پرفروش از صفحه‌ی Trendyol، مثل «L، XL»؛ خالی یعنی معلوم نبود. */
+  bestSizes: string;
   /** ورودی قیمت‌گذاری همان‌طور که تایپ شد (PriceInput). */
   input: Record<string, string | boolean>;
   saved: SavedRoutePrice[];

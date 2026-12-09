@@ -45,6 +45,8 @@ export interface ProductInput {
   link: string;
   /** یادداشت آزاد، مثل رنگ و سایز. */
   note: string;
+  /** سایز پرفروش از صفحه‌ی Trendyol، مثل «L، XL». */
+  bestSizes?: string;
 }
 
 /** کالای ذخیره‌شده با قیمت همان لحظه (saved) و قیمت با نرخ و تنظیمات امروز (today). */
@@ -365,6 +367,7 @@ export function createStudio({ store, clock }: StudioDeps) {
         title: p.title.trim(),
         link,
         note: p.note.trim(),
+        bestSizes: (p.bestSizes ?? "").trim().slice(0, 40),
         input,
         saved: routes.map(toSavedRoutePrice),
       };
