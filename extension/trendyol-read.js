@@ -49,10 +49,11 @@
   /**
    * داده‌ی اولیه‌ی صفحه. صفحه‌ی فعلی Trendyol: window["__envoy__SHARED_PROPS"]={"product":{...}}
    * شکل قدیمی‌تر: window.__PRODUCT_DETAIL_APP_INITIAL_STATE__ = {...}
+   * صفحه‌ی نظرها («…/yorumlar»): window["__review-detail__PROPS"]={"product":{...}}
    */
   function pageStates(html) {
     const states = [];
-    const re = /window(?:\.__[A-Za-z0-9_]*PRODUCT[A-Za-z0-9_]*__|\["__envoy__SHARED_PROPS"\])\s*=\s*\{/g;
+    const re = /window(?:\.__[A-Za-z0-9_]*PRODUCT[A-Za-z0-9_]*__|\["__(?:envoy__SHARED_|review-detail__)PROPS"\])\s*=\s*\{/g;
     let m;
     while ((m = re.exec(html))) {
       const obj = sliceObject(html, m.index + m[0].length - 1);
@@ -272,6 +273,8 @@
     // قیمت موقت (Flaş) ممکن است تا موقع سفارش عوض شود.
     if (flash) result.flash = true;
     const f = { ...(facts ?? {}), ...textFacts(text) };
+    const bought = reviewSizes(html);
+    if (bought) f.reviewSizes = bought;
     const cut = attributes[lower("Kalıp")];
     if (cut && !/belirtilmemi/i.test(cut)) f.cut = cut.trim().slice(0, 30);
     if (Object.keys(f).length) result.facts = f;
@@ -329,15 +332,56 @@
     return f;
   }
 
-  /** سایز محبوب و راهنمای سایز خریدارها، از متن نمایش‌داده‌ی صفحه. */
+  /** سایز محبوب، راهنمای سایز و ایرادهای پرتکرار، از متن نمایش‌داده‌ی صفحه. */
   function textFacts(text) {
+    const t = text ?? "";
     const f = {};
-    const popular = /Popüler Beden:\s*([^\s]{1,12})/.exec(text ?? "")?.[1];
+    const popular = /Popüler Beden:\s*([^\s]{1,12})/.exec(t)?.[1];
     if (popular) f.popularSize = popular;
-    if (/bir beden büyük/i.test(text ?? "")) f.fit = "large";
-    else if (/bir beden küçük/i.test(text ?? "")) f.fit = "small";
-    else if (/kendi bedeninizi/i.test(text ?? "")) f.fit = "true";
+    // راهنمای خود Trendyol («Kullanıcıların çoğu …») مقدم است؛ وگرنه حرف خریدارها در نظرها.
+    const advice = /Kullanıcıların çoğu\s+(?:(?:1|bir)\s+beden\s+(büyük|küçük)|(kendi bedeninizi))/i.exec(t);
+    const fitText = advice ? advice[0] : t;
+    if (/(?:1|bir) beden büyük/i.test(fitText)) f.fit = "large";
+    else if (/(?:1|bir) beden küçük/i.test(fitText)) f.fit = "small";
+    else if (/kendi bedeninizi/i.test(fitText)) f.fit = "true";
+    const complaints = summaryComplaints(t);
+    if (complaints.length) f.complaints = complaints;
     return f;
+  }
+
+  // ایرادهای پرتکرار؛ ترتیب همین فهرست است.
+  const COMPLAINTS = [
+    ["thin", /\bince\b|incecik/],
+    ["shrinks", /çekme|çekti|küçüldü/],
+    ["fades", /solma|soldu|renk at|boya ver/],
+    ["pills", /tüylen|top yap|boncuklan/],
+    ["seams", /dikiş/],
+  ];
+
+  /**
+   * فقط از «Değerlendirme Özeti» (خلاصه‌ی نظرها که خود Trendyol می‌سازد)؛
+   * یک نظر تنها ممکن است استثنا باشد.
+   */
+  function summaryComplaints(text) {
+    const start = text.indexOf("Değerlendirme Özeti");
+    if (start < 0) return [];
+    const end = text.indexOf("Bu özeti faydalı", start);
+    const summary = lower(text.slice(start, end > 0 ? end : start + 1500));
+    return COMPLAINTS.filter(([, re]) => re.test(summary)).map(([k]) => k);
+  }
+
+  /** سایزی که هر خریدار در نظرش گفته («Beden L»)، شمرده و از پرتعداد به کم‌تعداد. */
+  function reviewSizes(html) {
+    const counts = new Map();
+    const re = /product-attribute-label">Beden<\/span><span class="product-attribute-value">([^<]{1,12})</g;
+    for (const m of html.matchAll(re)) {
+      const size = m[1].trim();
+      if (size) counts.set(size, (counts.get(size) ?? 0) + 1);
+    }
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    // با چند نظر محدود، شمارش معنی ندارد.
+    if (total < 5) return undefined;
+    return [...counts].map(([size, count]) => ({ size, count })).sort((a, b) => b.count - a.count).slice(0, 15);
   }
 
   const decode = (t) =>

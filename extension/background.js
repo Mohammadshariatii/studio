@@ -7,9 +7,11 @@ const fa = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
 // هم‌اندازه‌ی MAX_SIMILAR در استودیو.
 const MAX_CARDS = 150;
 const isProductPage = (url) => /-p-\d+/.test(new URL(url).pathname);
+const productLink = (url) => url.replace(/(-p-\d+)\/yorumlar(?:[?#].*)?$/, "$1");
 
 chrome.action.onClicked.addListener(async (tab) => {
-  const params = new URLSearchParams({ link: tab.url ?? "" });
+  // صفحه‌ی نظرها («…-p-123/yorumlar») هم خوانده می‌شود؛ ولی لینکی که ذخیره می‌شود لینک خود کالاست.
+  const params = new URLSearchParams({ link: productLink(tab.url ?? "") });
   let note;
   if (!/^https:\/\/(www\.)?trendyol\.com\//.test(tab.url ?? "")) {
     note = "این صفحه Trendyol نیست؛ قیمت را دستی وارد کن.";

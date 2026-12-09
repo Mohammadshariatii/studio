@@ -503,6 +503,7 @@ const INSIGHT_ICON: Record<Insight["topic"], string> = {
   demand: "🔥",
   age: "🕒",
   size: "📏",
+  complaints: "⚠️",
   stock: "⏳",
   cheaper: "💡",
 };

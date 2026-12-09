@@ -118,3 +118,26 @@ describe("نظر استودیو درباره‌ی کالا", () => {
     expect(topic(productInsights({}, { brand: "Tudors", categoryId: "knit", salePrice: 6_200_000, similar }), "cheaper")).toBeUndefined();
   });
 });
+
+describe("نظر استودیو از صفحه‌ی نظرها", () => {
+  it("سایزهایی که خریدارها بیشتر گرفته‌اند در نظر سایز می‌آید", () => {
+    const facts = { reviewSizes: [{ size: "L", count: 15 }, { size: "XL", count: 7 }, { size: "M", count: 5 }, { size: "S", count: 2 }] };
+    const s = topic(productInsights(facts, {}), "size")!;
+    expect(s.detail).toContain("بیشتر خریده‌اند: L، XL، M");
+    expect(s.detail).toContain("کم‌فروش: S");
+  });
+
+  it("ایرادهای پرتکرار هشدار می‌شوند", () => {
+    const c = topic(productInsights({ complaints: ["thin", "shrinks"] }, {}), "complaints")!;
+    expect(c.tone).toBe("warn");
+    expect(c.detail).toBe("پارچه‌اش نازک است؛ بعد از شستن آب می‌رود.");
+  });
+
+  it("فقط مقدارهای شناخته‌شده پذیرفته می‌شوند", () => {
+    const f = parseProductFacts(
+      JSON.stringify({ complaints: ["thin", "x", "thin"], reviewSizes: [{ size: "L", count: 3 }, { size: "M", count: -1 }, { size: 1 }] }),
+    );
+    expect(f.complaints).toEqual(["thin"]);
+    expect(f.reviewSizes).toEqual([{ size: "L", count: 3 }]);
+  });
+});

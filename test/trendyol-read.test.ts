@@ -411,3 +411,46 @@ describe("نشانه‌های کالا، فروشنده و سایز (صفحه‌
     expect(readTrendyol(realPerfumeHtml, "").facts!.sizes).toBeUndefined();
   });
 });
+
+// برش از صفحه‌ی واقعی نظرهای سویشرت Pierre Cardin (۳۱ نظرِ سایزدار).
+const reviewsHtml = readFileSync(new URL("./fixtures/trendyol-reviews.html", import.meta.url), "utf8");
+const reviewsText =
+  "Kullanıcıların çoğu 1 beden büyük almanızı öneriyor.\nDeğerlendirme Özeti\n" +
+  "Birçok yorumda ürünün kumaşının ince olduğu ve kalın olmadığı belirtilmiş.\n" +
+  "Kullanıcılar, ürünün kalitesini genel olarak beğenmiş ve fiyatına göre uygun bulmuş.\n" +
+  "Ürünün yıkama sonrası çekme yaptığına dair birkaç olumsuz yorum dikkat çekmiş.\n" +
+  "Bu özeti faydalı buldun mu?\nÇok güzel ama rengi solmadı, tüylenme yok";
+
+describe("صفحه‌ی نظرهای Trendyol", () => {
+  it("امتیاز، فروشنده و سایزها را از داده‌ی صفحه‌ی نظرها می‌خواند", () => {
+    const r = readTrendyol(reviewsHtml, reviewsText);
+    expect(r.brand).toBe("Pierre Cardin");
+    expect(r.facts).toMatchObject({ seller: { name: "Pierre Cardin", score: 8.3 }, cut: "Slim Fit" });
+    expect(r.facts!.rating).toBeGreaterThan(0);
+  });
+
+  it("سایزی که خریدارها گرفته‌اند، از پرتعداد به کم‌تعداد", () => {
+    expect(readTrendyol(reviewsHtml, reviewsText).facts!.reviewSizes).toEqual([
+      { size: "L", count: 15 },
+      { size: "XL", count: 7 },
+      { size: "M", count: 5 },
+      { size: "2XL", count: 2 },
+      { size: "S", count: 2 },
+    ]);
+  });
+
+  it("راهنمای سایز با عدد «1 beden» هم خوانده می‌شود", () => {
+    expect(readTrendyol(reviewsHtml, reviewsText).facts!.fit).toBe("large");
+    expect(readTrendyol("", "Kullanıcıların çoğu 1 beden küçük almanızı öneriyor.").facts!.fit).toBe("small");
+  });
+
+  it("راهنمای خود Trendyol بر حرف یک خریدار در نظرها مقدم است", () => {
+    const text = "Kullanıcıların çoğu kendi bedeninizi almanızı öneriyor.\nbir beden büyük alın pişman olmayacaksınız";
+    expect(readTrendyol("", text).facts!.fit).toBe("true");
+  });
+
+  it("ایرادهای پرتکرار فقط از خلاصه‌ی نظرها، نه از هر نظر", () => {
+    expect(readTrendyol(reviewsHtml, reviewsText).facts!.complaints).toEqual(["thin", "shrinks"]);
+    expect(readTrendyol("", "rengi soldu, tüylendi").facts?.complaints).toBeUndefined();
+  });
+});

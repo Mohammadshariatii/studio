@@ -19,12 +19,25 @@ export interface ProductFacts {
   fit?: "true" | "large" | "small";
   /** دوخت، مثل Slim Fit. */
   cut?: string;
+  /** سایزی که خریدارها در نظرهایشان گفته‌اند، از پرتعداد به کم‌تعداد. */
+  reviewSizes?: { size: string; count: number }[];
+  /** ایرادهای پرتکرار در خلاصه‌ی نظرها. */
+  complaints?: Complaint[];
 }
 
 type SellerBadge = "fast" | "authorized";
+type Complaint = "thin" | "shrinks" | "fades" | "pills" | "seams";
+
+const COMPLAINT_TEXT: Record<Complaint, string> = {
+  thin: "پارچه‌اش نازک است",
+  shrinks: "بعد از شستن آب می‌رود",
+  fades: "رنگش می‌رود",
+  pills: "پرز می‌دهد",
+  seams: "دوختش ایراد دارد",
+};
 
 export interface Insight {
-  topic: "seller" | "demand" | "age" | "size" | "stock" | "cheaper";
+  topic: "seller" | "demand" | "age" | "size" | "complaints" | "stock" | "cheaper";
   tone: "good" | "info" | "warn";
   title: string;
   detail?: string;
@@ -76,6 +89,17 @@ export function parseProductFacts(json: string): ProductFacts {
   if (r.fit === "true" || r.fit === "large" || r.fit === "small") f.fit = r.fit;
   const cut = text(r.cut, 30);
   if (cut) f.cut = cut;
+  if (Array.isArray(r.reviewSizes)) {
+    const bought = r.reviewSizes
+      .slice(0, 15)
+      .filter((x): x is { size: string; count: number } => !!x && typeof x.size === "string" && !!x.size.trim() && int(x.count, 100_000) !== undefined && x.count > 0)
+      .map((x) => ({ size: x.size.trim().slice(0, 12), count: x.count }));
+    if (bought.length) f.reviewSizes = bought;
+  }
+  if (Array.isArray(r.complaints)) {
+    const known = r.complaints.filter((c): c is Complaint => typeof c === "string" && c in COMPLAINT_TEXT);
+    if (known.length) f.complaints = [...new Set(known)];
+  }
   return f;
 }
 
@@ -96,6 +120,14 @@ export function productInsights(
   if (age) out.push(age);
   const size = sizeInsight(facts);
   if (size) out.push(size);
+  if (facts.complaints?.length) {
+    out.push({
+      topic: "complaints",
+      tone: "warn",
+      title: "ایراد پرتکرار در نظر خریدارها",
+      detail: `${facts.complaints.map((c) => COMPLAINT_TEXT[c]).join("؛ ")}.`,
+    });
+  }
   if (facts.lastFew !== undefined) {
     out.push({
       topic: "stock",
@@ -186,7 +218,7 @@ const CUT_WORDS: [RegExp, string][] = [
 ];
 
 function sizeInsight(f: ProductFacts): Insight | undefined {
-  if (!f.sizes && !f.popularSize && !f.fit) return undefined;
+  if (!f.sizes && !f.popularSize && !f.fit && !f.reviewSizes) return undefined;
   const title =
     f.fit === "true"
       ? "اندازه‌اش درست است: مشتری سایز همیشگی‌اش را بگیرد"
@@ -200,6 +232,14 @@ function sizeInsight(f: ProductFacts): Insight | undefined {
   const gone = f.sizes?.filter((s) => !s.inStock).map((s) => s.size) ?? [];
   if (f.sizes) notes.push(inStock.length ? `موجود: ${inStock.join("، ")}` : "هیچ سایزی موجود نیست");
   if (f.popularSize) notes.push(`محبوب‌ترین: ${f.popularSize}`);
+  if (f.reviewSizes?.length) {
+    // سایزی که سهمش از یک‌دهم خریدها کمتر است «کم‌فروش» حساب می‌شود.
+    const total = f.reviewSizes.reduce((a, s) => a + s.count, 0);
+    const many = f.reviewSizes.filter((s) => s.count >= total * 0.1).slice(0, 3);
+    const few = f.reviewSizes.filter((s) => s.count < total * 0.1);
+    if (many.length) notes.push(`بیشتر خریده‌اند: ${many.map((s) => s.size).join("، ")}`);
+    if (few.length) notes.push(`کم‌فروش: ${few.map((s) => s.size).join("، ")}`);
+  }
   if (gone.length) notes.push(`تمام شده: ${gone.join("، ")}`);
   const cut = f.cut && CUT_WORDS.find(([re]) => re.test(f.cut!))?.[1];
   if (cut) notes.push(cut);
