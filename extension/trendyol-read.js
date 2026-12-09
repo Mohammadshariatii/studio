@@ -96,7 +96,7 @@
     [/\bmont\b|ceket|yağmurluk|rüzgarlik|blazer/, "jacket"],
     [/\bbotu?\b|çizme|bootie/, "boots"],
     [/ayakkabi|sneaker|loafer/, "shoes"],
-    [/kazak|hirka|triko|süveter/, "knit"],
+    [/kazak|hirka|triko|süveter|sweatshirt|\bpolar\b|kapüşonlu|hoodie/, "knit"],
     [/\bjean|\bkot\b/, "jeans"],
     [/t-shirt|tişört|tshirt/, "tshirt"],
     [/çanta/, "bag"],

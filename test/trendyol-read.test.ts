@@ -149,6 +149,8 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     [["Aksesuar", "Saat Kordonu"], "accessory"],
     [["Kozmetik", "Parfüm ve Deodorant", "Deodorant"], "cosmetics"],
     [["Kadın", "Giyim", "Jean"], "jeans"],
+    [["Giyim", "Üst Giyim", "Sweatshirt"], "knit"], // سویشرت و پولار سنگین‌تر از تیشرت‌اند
+    [["Erkek", "Giyim", "Polar"], "knit"],
   ])("حدس دسته از مسیر %j → %s", (path, id) => {
     const items = path.map((name, i) => ({ "@type": "ListItem", position: i + 1, name }));
     const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "BreadcrumbList", itemListElement: items })}</script>`;
