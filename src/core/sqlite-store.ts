@@ -204,6 +204,9 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
   return toman === null ? { kind: "quote" } : { kind: "quote", estimateTomanPerKg: toman };
 }
 
+/** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
+export const SCHEMA_VERSION = 9;
+
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
   migrateToV2(db);

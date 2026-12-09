@@ -3,7 +3,7 @@ node_modules/
 dist/
 coverage/
 
-# داده‌های واقعی کاربر (پشتیبانشان در iCloud Drive است)
+# داده‌های قدیمی کاربر؛ داده‌ی اصلی حالا در ~/Library/Application Support/studio است و پشتیبانش در iCloud Drive
 data/
 *.sqlite
 *.sqlite3

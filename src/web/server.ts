@@ -1,26 +1,58 @@
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
-import { createSqliteStore } from "../core/sqlite-store.ts";
+import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
 import { networkInterfaces } from "node:os";
 import QRCode from "qrcode";
 import { renderPage, renderResults, type FormValues, type PageState, type PhoneAccessView } from "./page.ts";
 import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const dataDir = process.env.STUDIO_DATA_DIR ?? join(root, "data");
+// پایگاه داده‌ی اصلی بیرون از iCloud است (همگام‌سازی فایلِ در حال نوشتن خرابش می‌کند)؛
+// فقط پشتیبان‌ها به iCloud Drive می‌روند.
+const dataDir = process.env.STUDIO_DATA_DIR ?? join(homedir(), "Library/Application Support/studio");
 mkdirSync(dataDir, { recursive: true });
+const dbPath = join(dataDir, "studio.sqlite");
+const iCloudDir = join(homedir(), "Library/Mobile Documents/com~apple~CloudDocs");
+const backupDir =
+  process.env.STUDIO_BACKUP_DIR ?? (existsSync(iCloudDir) ? join(iCloudDir, "Studio Backups") : join(dataDir, "backups"));
+
+const restoredFrom = restoreIfMissing(dbPath, backupDir);
+const backups = createBackups({ dbPath, backupDir, clock: () => new Date() });
+let backupError: string | undefined;
+async function backupIfDue(force = false) {
+  if (!existsSync(dbPath) || (!force && !backups.isDue())) return;
+  try {
+    await backups.backupNow();
+    backupError = undefined;
+  } catch (e) {
+    backupError = e instanceof Error ? e.message : String(e);
+    console.error("پشتیبان نشد:", e);
+  }
+}
+// پیش از مهاجرت ساختار، یک نسخه از داده‌ی واقعی گرفته می‌شود.
+if (existsSync(dbPath)) {
+  const probe = new DatabaseSync(dbPath);
+  const version = Number((probe.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+  probe.close();
+  if (version < SCHEMA_VERSION) await backupIfDue(true);
+}
 
 const studio = createStudio({
-  store: createSqliteStore(join(dataDir, "studio.sqlite")),
+  store: createSqliteStore(dbPath),
   clock: () => new Date(),
 });
 
-const auth = createAuth(join(dataDir, "studio.sqlite"));
+const auth = createAuth(dbPath);
+
+// پشتیبان جبرانی هنگام روشن شدن، و هر ساعت چک که اگر ۲۴ ساعت گذشته، پشتیبان بگیرد.
+await backupIfDue();
+setInterval(() => void backupIfDue(), 60 * 60 * 1000).unref();
 
 const fontsDir = join(
   dirname(createRequire(import.meta.url).resolve("vazirmatn/package.json")),
@@ -159,6 +191,20 @@ createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/backup") {
+      await backupIfDue(true);
+      res.writeHead(303, { location: "/settings#backup" }).end();
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/products.csv") {
+      res.writeHead(200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="studio-products-${new Date().toISOString().slice(0, 10)}.csv"`,
+      });
+      return res.end(productsCsv(studio.listProducts()));
+    }
+
     if (req.method === "POST" && url.pathname === "/products") {
       const values = readPriceForm(await readBody(req));
       const product = toProductInput(values);
@@ -291,8 +337,20 @@ function priceForm(values: FormValues): Pick<PageState, "routes" | "error"> {
   }
 }
 
+function backupState(): PageState["backup"] {
+  const last = backups.lastBackupAt();
+  return {
+    dir: backupDir,
+    ...(last ? { lastAt: last.toISOString() } : {}),
+    stale: !last || Date.now() - last.getTime() > 2 * 24 * 60 * 60 * 1000,
+    ...(backupError ? { error: backupError } : {}),
+    ...(restoredFrom ? { restoredFrom: restoredFrom.toISOString() } : {}),
+  };
+}
+
 function baseState(): PageState {
   return {
+    backup: backupState(),
     categories: studio.listCategories(),
     settings: studio.getSettings(),
     rates: studio
@@ -373,4 +431,29 @@ function readBody(req: import("node:http").IncomingMessage): Promise<string> {
     req.on("end", () => resolve(body));
     req.on("error", reject);
   });
+}
+
+/** فهرست کالاها برای Excel: CSV با BOM تا Excel فارسی را درست باز کند. */
+function productsCsv(products: ReturnType<typeof studio.listProducts>): string {
+  const cell = (v: unknown) => {
+    const t = v === null || v === undefined ? "" : String(v);
+    // جلوی فرمول شدن متن در Excel (=، +، -، @) گرفته می‌شود.
+    const safe = /^[=+\-@]/.test(t) ? `'${t}` : t;
+    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  const header = [
+    "تاریخ ذخیره", "اسم کالا", "دسته", "یادداشت", "لینک", "قیمت (لیر)", "قیمت قبل از تخفیف (لیر)",
+    "روش خرید", "نرخ ذخیره", "قیمت تمام‌شده‌ی ذخیره", "قیمت فروش ذخیره", "سود ذخیره", "قیمت فروش امروز",
+  ];
+  const names = new Map(studio.listCategories().map((c) => [c.id, c.name]));
+  const rows = products.flatMap((p) =>
+    p.saved.map((s) => {
+      const today = p.today.find((t) => t.routeId === s.routeId);
+      return [
+        p.savedAt.slice(0, 10), p.title, names.get(p.categoryId) ?? p.categoryId, p.note, p.link, p.input.sourcePrice, p.input.originalPrice ?? "",
+        s.routeName, s.routeRate, s.landedCost, s.salePrice, s.profit, today?.salePrice ?? "",
+      ];
+    }),
+  );
+  return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }

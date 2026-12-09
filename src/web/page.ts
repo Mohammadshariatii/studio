@@ -45,6 +45,8 @@ export interface RateStatusView extends RouteRateStatus {
 export interface PageState {
   /** صفحه‌ی اصلی فقط قیمت‌گذاری است؛ تنظیمات صفحه‌ی جداست. */
   page?: "main" | "settings" | "login" | "products";
+  /** وضعیت پشتیبان روزانه (ticket ۱۲). */
+  backup?: { dir: string; lastAt?: string; stale: boolean; error?: string; restoredFrom?: string };
   /** صفحه‌ی «کالاها». */
   products?: { list: ProductView[]; query: string; categoryId: string; message?: string };
   /** بخش «دسترسی از گوشی» در تنظیمات (فقط روی خود مک). */
@@ -90,7 +92,7 @@ export function renderPage(state: PageState): string {
     `<a href="${href}"${page === key ? ` aria-current="page"` : ""}>${svgIcon(icon)}<span>${label}</span></a>`;
   const body =
     page === "settings"
-      ? renderSettings(state) + renderPhoneAccess(state.phone)
+      ? renderSettings(state) + renderBackup(state.backup) + renderPhoneAccess(state.phone)
       : page === "products"
         ? renderProducts(state)
         : page === "login"
@@ -346,7 +348,7 @@ function renderMain(state: PageState, options: string): string {
   const more = Boolean(
     v.weightKg || v.volumeMl || v.discounted || v.marginPercent || v.marginFixedToman || v.originalPrice,
   );
-  return `${renderRateBanner(state)}
+  return `${renderBackupBanner(state.backup)}${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 <div class="workspace">
 <form id="price-form" method="post" action="/">
@@ -574,13 +576,52 @@ function renderProducts(state: PageState): string {
     })
     .join("");
   const filtered = Boolean(p.query || p.categoryId);
-  return `${p.message ? `<p class="card ok">${escapeHtml(p.message)}</p>` : ""}
+  // «امروز» با نرخ آخر حساب می‌شود؛ اگر نرخ قدیمی است، همین‌جا هم گفته شود (نه فقط در قیمت‌گذاری).
+  const stale = state.rates.filter((r) => r.warning);
+  const staleBanner = stale.length
+    ? `<p class="card warn"><a href="/#rates">${stale.map((r) => `${escapeHtml(r.routeName)}: ${escapeHtml(r.warning!.message)}`).join("<br>")} قیمت‌های «امروز» با همین نرخ قدیمی‌اند.</a></p>`
+    : "";
+  return `${p.message ? `<p class="card ok">${escapeHtml(p.message)}</p>` : ""}${staleBanner}
 <form class="search" method="get" action="/products">
   <input name="q" value="${escapeHtml(p.query)}" placeholder="جست‌وجو در اسم و یادداشت" aria-label="جست‌وجو">
   <select name="category" aria-label="دسته"><option value="">همه‌ی دسته‌ها</option>${options}</select>
   <button type="submit">جست‌وجو</button>
 </form>
+<p class="ladder-note"><a href="/products.csv">دانلود فهرست برای Excel</a></p>
+<p class="ladder-note">«امروز» یعنی همین کالا با نرخ و تنظیمات امروز. اگر کف سود یا درصدها را عوض کنی، «امروز» هم عوض می‌شود.</p>
 ${cards || `<div class="card empty">${svgIcon("box")}<p>${filtered ? "کالایی با این جست‌وجو نیست." : "هنوز کالایی ذخیره نشده. در «قیمت‌گذاری»، پایین فرم «ذخیره در کالاها» را بزن."}</p></div>`}`;
+}
+
+const backupTimeFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+  timeZone: "Asia/Tehran",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** هشدار پشتیبان در صفحه‌ی اصلی: فقط وقتی کاری لازم است. */
+function renderBackupBanner(b: PageState["backup"]): string {
+  if (!b) return "";
+  if (b.restoredFrom) {
+    return `<p class="card warn orange">اطلاعات استودیو پیدا نشد و از پشتیبان ${backupTimeFormat.format(new Date(b.restoredFrom))} برگردانده شد. نرخ و کالاهای بعد از آن را چک کن.</p>`;
+  }
+  if (b.error) return `<p class="card warn"><a href="/settings#backup">پشتیبان آخر نشد: ${escapeHtml(b.error)} ↓</a></p>`;
+  if (b.stale) return `<p class="card warn orange"><a href="/settings#backup">بیش از دو روز است پشتیبان گرفته نشده.</a></p>`;
+  return "";
+}
+
+/** بخش پشتیبان در تنظیمات: آخرین پشتیبان، محل، دکمه‌ی «همین الان»، خروجی Excel. */
+function renderBackup(b: PageState["backup"]): string {
+  if (!b) return "";
+  return `<section class="card" id="backup">
+  <h2>پشتیبان</h2>
+  <div class="row"><span>آخرین پشتیبان</span><span${b.stale ? ` class="up"` : ""}>${b.lastAt ? backupTimeFormat.format(new Date(b.lastAt)) : "هنوز نیست"}</span></div>
+  ${b.error ? `<p class="warn">پشتیبان آخر نشد: ${escapeHtml(b.error)}</p>` : ""}
+  <p class="hint">هر روز خودکار یک نسخه در iCloud Drive (پوشه‌ی «Studio Backups») ذخیره می‌شود و ۳۰ نسخه‌ی آخر می‌ماند. اگر اطلاعات استودیو پاک شود، خودش از آخرین نسخه برمی‌گرداند.</p>
+  <form class="rate-form" method="post" action="/backup"><button type="submit">همین الان پشتیبان بگیر</button></form>
+  <p class="hint"><a href="/products.csv">دانلود فهرست کالاها برای Excel</a></p>
+</section>`;
 }
 
 /** دسترسی از گوشی: رمز، آدرس و QR کد. */
