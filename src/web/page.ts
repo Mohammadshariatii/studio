@@ -272,6 +272,8 @@ summary { cursor: pointer; font-weight: 600; }
 .price-tag small { font-size: .85rem; font-weight: 600; opacity: .8; }
 .price-tag strong { font-size: clamp(1.9rem, 5vw, 2.5rem); font-weight: 900; line-height: 1.15; letter-spacing: -.01em; }
 .price-tag strong span { font-size: .45em; font-weight: 700; margin-right: 4px; }
+.goods { margin: -4px 0 0; font-size: .9rem; color: var(--muted); }
+.goods b { color: var(--text); }
 .price-tag .was { font-size: 1rem; line-height: 1.3; }
 .price-tag .was s { opacity: .65; text-decoration-thickness: 2px; }
 .price-tag .was b { margin-right: 6px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--saffron); font-size: .8rem; }
@@ -678,6 +680,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`;
   return `<section class="card route">
   <h2>${escapeHtml(r.routeName)}</h2>
+  <p class="goods">مبلغ کالا <b>${money(r.goodsToman)}</b></p>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
   ${hero}
   <details><summary>ریز قیمت</summary>
