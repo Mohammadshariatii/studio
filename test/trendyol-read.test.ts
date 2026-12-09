@@ -151,10 +151,56 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     [["Kadın", "Giyim", "Jean"], "jeans"],
     [["Giyim", "Üst Giyim", "Sweatshirt"], "knit"], // سویشرت و پولار سنگین‌تر از تیشرت‌اند
     [["Erkek", "Giyim", "Polar"], "knit"],
+    // واژه‌های بیشتر از دسته‌های واقعی Trendyol
+    [["Erkek", "Giyim", "Polo Yaka T-shirt"], "tshirt"],
+    [["Kadın", "Giyim", "Bluz"], "tshirt"],
+    [["Kadın", "Giyim", "Atlet"], "tshirt"],
+    [["Kadın", "Giyim", "Şort"], "tshirt"],
+    [["Erkek", "Giyim", "Gömlek"], "knit"],
+    [["Kadın", "Giyim", "Elbise"], "knit"],
+    [["Kadın", "Giyim", "Hırka"], "knit"],
+    [["Erkek", "Giyim", "Eşofman Üstü"], "knit"],
+    [["Erkek", "Giyim", "Pantolon"], "jeans"],
+    [["Erkek", "Giyim", "Eşofman Altı"], "jeans"],
+    [["Kadın", "Giyim", "Etek"], "knit"],
+    [["Erkek", "Giyim", "Yelek"], "jacket"],
+    [["Kadın", "Giyim", "Trençkot"], "puffer"],
+    [["Kadın", "Ayakkabı", "Babet"], "shoes"],
+    [["Kadın", "Ayakkabı", "Topuklu Ayakkabı"], "shoes"],
+    [["Erkek", "Ayakkabı", "Terlik"], "shoes"],
+    [["Kadın", "Ayakkabı", "Sandalet"], "shoes"],
+    [["Kadın", "Ayakkabı", "Çizme"], "boots"],
+    [["Kadın", "Çanta", "Sırt Çantası"], "bag"],
+    [["Aksesuar", "Cüzdan"], "accessory"],
+    [["Aksesuar", "Şal & Atkı"], "accessory"],
+    [["Erkek", "Aksesuar", "Kemer"], "accessory"],
+    [["Erkek", "Giyim", "Çorap"], "accessory"],
+    [["Kozmetik", "Cilt Bakım", "Nemlendirici"], "cosmetics"],
+    [["Kozmetik", "Saç Bakım", "Şampuan"], "cosmetics"],
   ])("حدس دسته از مسیر %j → %s", (path, id) => {
     const items = path.map((name, i) => ({ "@type": "ListItem", position: i + 1, name }));
     const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "BreadcrumbList", itemListElement: items })}</script>`;
     expect(readTrendyol(html, "").categoryId).toBe(id);
+  });
+
+  it.each([
+    // بدون مسیر دسته، فقط از عنوان. اسم برند (مثل «U.S. Polo») نباید دسته را عوض کند.
+    ["U.S. Polo Assn.", "Erkek Regular Fit Polar Yarım Fermuarlı Basic Sweatshirt", "knit"],
+    ["U.S. Polo Assn.", "Erkek Lacivert Basic Polo Yaka T-shirt", "tshirt"],
+    ["U.S. Polo Assn.", "Erkek Siyah Deri Kemer", "accessory"],
+    ["Polo Ralph Lauren", "Erkek Slim Fit Oxford Gömlek", "knit"],
+    ["Mavi", "Kadın Mom Jean Pantolon", "jeans"],
+    ["Skechers", "Kadın Beyaz Spor Ayakkabı", "shoes"],
+    ["Columbia", "Erkek Su Geçirmez Kar Botu", "boots"],
+    ["Koton", "Kadın Kapüşonlu Şişme Mont", "puffer"],
+  ])("حدس دسته از عنوان: %s %s → %s", (brand, name, id) => {
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name, brand: { name: brand } })}</script>`;
+    expect(readTrendyol(html, "").categoryId).toBe(id);
+  });
+
+  it("سویشرت با «tshirt» درون کلمه‌اش تیشرت نمی‌شود", () => {
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Basic Sweatshirt" })}</script>`;
+    expect(readTrendyol(html, "").categoryId).toBe("knit");
   });
 
   it("«Montessori» کاپشن نیست", () => {

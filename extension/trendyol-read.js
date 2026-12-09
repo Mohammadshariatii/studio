@@ -85,33 +85,40 @@
   const priceValue = (v) => toNumber(v && typeof v === "object" ? v.value : v);
   const nameOf = (v) => (typeof v === "string" ? v : v && typeof v.name === "string" ? v.name : undefined);
 
-  // ترتیب مهم است: اولین قاعده‌ای که جور شود، دسته است.
-  // متن پیش از مقایسه با lower یکی می‌شود، پس الگوها به‌جای «ı» حرف «i» دارند.
+  /** کوچک و بی‌نشانه: «Çanta» → «canta»، «İŞ» → «is»؛ تا \b و الگوهای ساده درست کار کنند. */
+  const fold = (s) =>
+    lower(s).replace(/ç/g, "c").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/â/g, "a");
+
+  // ترتیب مهم است: اولین قاعده‌ای که جور شود، دسته است. متن پیش از مقایسه fold می‌شود.
+  // کالاهایی که دسته‌ی خودشان را ندارند به دسته‌ای می‌روند که وزن معمولش نزدیک‌تر است
+  // (مثلاً پیراهن (Gömlek) و دامن ← بافت ۰٫۵ کیلو؛ بلوز و شلوارک ← تیشرت ۰٫۲ کیلو).
   const CATEGORY_RULES = [
-    [/deodorant|saat kordon|kordon/, (t) => (/deodorant/.test(t) ? "cosmetics" : "accessory")],
-    [/parfüm|parfum|\bedp\b|\bedt\b|kolonya/, (t, all) => (/erkek/.test(all) ? "cologne" : "perfume")],
+    [/deodorant|kordon/, (t) => (/deodorant/.test(t) ? "cosmetics" : "accessory")],
+    [/parfum|\bedp\b|\bedt\b|kolonya|eau de/, (t, all) => (/erkek/.test(all) ? "cologne" : "perfume")],
     [/\bsaat/, "watch"],
-    [/makyaj|\bruj|maskara|fondöten|cilt bakim|kozmetik|\boje\b/, "cosmetics"],
-    [/şişme|puffer|kaban|palto|parka/, "puffer"],
-    [/\bmont\b|ceket|yağmurluk|rüzgarlik|blazer/, "jacket"],
-    [/\bbotu?\b|çizme|bootie/, "boots"],
-    [/ayakkabi|sneaker|loafer/, "shoes"],
-    [/kazak|hirka|triko|süveter|sweatshirt|\bpolar\b|kapüşonlu|hoodie/, "knit"],
-    [/\bjean|\bkot\b/, "jeans"],
-    [/t-shirt|tişört|tshirt/, "tshirt"],
-    [/çanta/, "bag"],
-    [/aksesuar|taki|kolye|küpe|kemer|şapka|gözlük/, "accessory"],
+    [/makyaj|\bruj\b|maskara|fondoten|cilt bakim|sac bakim|kozmetik|\boje\b|nemlendirici|serum|sampuan|allik|kapatici|body mist/, "cosmetics"],
+    [/sisme|puffer|kaban|palto|parka|trenckot|\bkase\b/, "puffer"],
+    [/\bmont\b|ceket|yagmurluk|ruzgarlik|blazer|yelek/, "jacket"],
+    [/\bbot(u|lar)?\b|cizme|postal|bootie/, "boots"],
+    [/ayakkabi|sneaker|loafer|babet|terlik|sandalet|espadril|makosen|stiletto/, "shoes"],
+    [/canta/, "bag"],
+    [/\bjean|\bkot\b|pantolon|esofman alt|esofman takim|jogger|\bchino/, "jeans"],
+    [/kazak|hirka|triko|suveter|sweat|\bpolar\b|kapusonlu|hoodie|gomlek|elbise|tulum|tunik|esofman|pijama|etek/, "knit"],
+    [/t-shirt|tisort|\btshirt|polo yaka|atlet|\bbody\b|bluz|\bcrop\b|bustiyer|bralet|\bsort\b|tayt|mayo|bikini|ic camasir|sutyen/, "tshirt"],
+    [/aksesuar|\btaki|kolye|kupe|bileklik|yuzuk|\bkemer\b|sapka|\bbere\b|atki|\bsal\b|eldiven|gozluk|cuzdan|kartlik|corap|kravat|\btoka\b/, "accessory"],
   ];
 
   /**
    * اول دقیق‌ترین نشانه: آخرین بخش مسیر دسته (با ظاهر کالا، مثل «Siluet: Şişme»)، بعد عنوان، بعد کل مسیر.
    * چون مسیر واقعی هر کاپشنی «Kaban & Mont» دارد و «kaban» نباید همه را پفی کند.
    */
-  function guessCategory(path, title, silhouette) {
-    const all = lower([path.join(" / "), title ?? ""].join(" "));
+  function guessCategory(path, title, silhouette, brand) {
+    // اسم برند (مثل «U.S. Polo») نباید دسته را عوض کند.
+    const name = brand && title ? title.split(brand).join(" ") : (title ?? "");
+    const all = fold([path.join(" / "), name].join(" "));
     const last = path.length ? `${path[path.length - 1]} ${silhouette ?? ""}` : "";
-    for (const source of [last, title ?? "", path.join(" / ")]) {
-      const t = lower(source).trim();
+    for (const source of [last, name, path.join(" / ")]) {
+      const t = fold(source).trim();
       if (!t) continue;
       for (const [re, id] of CATEGORY_RULES) {
         if (re.test(t)) return typeof id === "function" ? id(t, all) : id;
@@ -234,7 +241,7 @@
     if (price !== undefined) result.sourcePrice = asText(price);
     if (title) result.title = title;
     if (brand) result.brand = brand;
-    const categoryId = guessCategory(path, title, attributes[lower("Siluet")]);
+    const categoryId = guessCategory(path, title, attributes[lower("Siluet")], brand);
     if (categoryId) result.categoryId = categoryId;
     if (kg) result.weightKg = asText(kg);
     // حجم فقط برای عطر و ادکلن به کار می‌آید (وزن از روی حجم).
