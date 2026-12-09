@@ -26,7 +26,8 @@ const fontsDir = join(
   dirname(createRequire(import.meta.url).resolve("vazirmatn/package.json")),
   "fonts/webfonts",
 );
-const FONTS = new Set(["Vazirmatn-Regular.woff2", "Vazirmatn-Bold.woff2"]);
+// فونت متغیر: همه‌ی وزن‌ها در یک فایل.
+const FONTS: Record<string, string> = { "Vazirmatn-Variable.woff2": "Vazirmatn[wght].woff2" };
 
 // روی همه‌ی کارت‌های شبکه گوش می‌دهد، ولی هر درخواستی که از شبکه‌ی خانه نیست رد می‌شود.
 // خود مک بی‌رمز است؛ گوشی و هر دستگاه دیگر شبکه‌ی خانه رمز می‌خواهد (ticket ۱۰).
@@ -59,9 +60,10 @@ createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname.startsWith("/fonts/")) {
       const name = url.pathname.slice("/fonts/".length);
-      if (!FONTS.has(name)) return notFound(res);
+      const file = FONTS[name];
+      if (!file) return notFound(res);
       res.writeHead(200, { "content-type": "font/woff2", "cache-control": "max-age=31536000" });
-      return res.end(readFileSync(join(fontsDir, name)));
+      return res.end(readFileSync(join(fontsDir, file)));
     }
 
     if (!isLoopback(addr)) {

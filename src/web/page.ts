@@ -84,115 +84,251 @@ export function renderPage(state: PageState): string {
     })
     .join("");
 
+  const page = state.page ?? "main";
+  const title = { settings: "تنظیمات", products: "کالاها", login: "ورود" }[page as string] ?? "قیمت‌گذاری";
+  const navItem = (href: string, key: string, icon: string, label: string) =>
+    `<a href="${href}"${page === key ? ` aria-current="page"` : ""}>${svgIcon(icon)}<span>${label}</span></a>`;
+  const body =
+    page === "settings"
+      ? renderSettings(state) + renderPhoneAccess(state.phone)
+      : page === "products"
+        ? renderProducts(state)
+        : page === "login"
+          ? renderLogin(state)
+          : renderMain(state, options);
+
   return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>استودیو</title>
+<title>${title} | استودیو</title>
 <script>document.documentElement.classList.add("js")</script>
-<style>
-@font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Regular.woff2) format("woff2"); font-weight: 400; }
-@font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Bold.woff2) format("woff2"); font-weight: 700; }
-:root { --bg: #f7f5f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #e4e1dc; --accent: #0b6e4f; --bad: #b42318; --caution: #b54708; }
+<style>${styles}</style>
+</head>
+<body class="page-${page}">
+<div class="app">
+${page === "login" ? "" : `<aside class="rail">
+  <a class="brand" href="/">${brandMark}<span><b>استودیو</b><small>خرید از ترکیه</small></span></a>
+  <nav aria-label="بخش‌ها">
+    ${navItem("/", "main", "tag", "قیمت‌گذاری")}
+    ${navItem("/products", "products", "box", "کالاها")}
+    ${navItem("/settings", "settings", "sliders", "تنظیمات")}
+  </nav>
+</aside>`}
+<main>
+<header class="page-head">${page === "login" ? brandMark : ""}<h1>${title}</h1></header>
+${body}
+</main>
+</div>
+${page === "main" ? `<script>${quickModeScript}</script>` : ""}
+</body>
+</html>`;
+}
+
+/** نشانه‌ی استودیو: یک اتیکت قیمت. */
+const brandMark = `<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 20 16 8h18v24H16z" fill="var(--saffron)"/><circle cx="15" cy="20" r="3" fill="var(--ink)"/><path d="M21 16h9M21 20h9M21 24h6" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+const ICONS: Record<string, string> = {
+  tag: "M3 12V4h8l10 10-8 8zM7.5 7.5h.01",
+  box: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9",
+  sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  shirt: "M8 3 3 6l2 4 3-1v12h8V9l3 1 2-4-5-3c-1 2-2.4 3-4 3S9 5 8 3z",
+  coat: "M9 3h6l5 4-2 4-2-1v11H8V10l-2 1-2-4zM12 6v15M14.5 14h.01",
+  shoe: "M3 17h18v-1.5c0-1.6-1.2-2.6-3.2-3.1L13 11l-2-4H5l-2 5zM3 13.5h4",
+  bag: "M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2",
+  bottle: "M10 3h4v3h-4zM9 6h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM7 12h10",
+  watch: "M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM9 6l1-3h4l1 3M9 18l1 3h4l1-3M12 9v3l2 1.5",
+  lipstick: "M9 21h6v-9H9zM10 12V7l4-3v8",
+  glasses: "M2 14a4 4 0 1 0 8 0 4 4 0 1 0-8 0M14 14a4 4 0 1 0 8 0 4 4 0 1 0-8 0M10 14h4",
+  item: "M4 4h16v16H4z",
+};
+
+function svgIcon(name: string): string {
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name] ?? ICONS.item}"/></svg>`;
+}
+
+/** هر گروه دسته یک رنگ و یک نشانه دارد تا کالاها در فهرست از هم جدا باشند. */
+const CATEGORY_LOOK: Record<string, { icon: string; hue: string }> = {
+  tshirt: { icon: "shirt", hue: "--c-cloth" },
+  knit: { icon: "shirt", hue: "--c-cloth" },
+  jeans: { icon: "shirt", hue: "--c-cloth" },
+  jacket: { icon: "coat", hue: "--c-coat" },
+  puffer: { icon: "coat", hue: "--c-coat" },
+  shoes: { icon: "shoe", hue: "--c-shoe" },
+  boots: { icon: "shoe", hue: "--c-shoe" },
+  bag: { icon: "bag", hue: "--c-bag" },
+  perfume: { icon: "bottle", hue: "--c-scent" },
+  cologne: { icon: "bottle", hue: "--c-scent" },
+  watch: { icon: "watch", hue: "--c-watch" },
+  cosmetics: { icon: "lipstick", hue: "--c-beauty" },
+  accessory: { icon: "glasses", hue: "--c-acc" },
+};
+
+function categoryBadge(categoryId: string): string {
+  const look = CATEGORY_LOOK[categoryId] ?? { icon: "item", hue: "--muted" };
+  return `<span class="cat-badge" style="--hue: var(${look.hue})">${svgIcon(look.icon)}</span>`;
+}
+
+const styles = `
+@font-face { font-family: Vazirmatn; src: url(/fonts/Vazirmatn-Variable.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root {
+  --ink: #14213d; --ink-2: #22335a; --canvas: #eef1f5; --surface: #ffffff; --text: #18203a; --muted: #5d6680;
+  --line: #dde2ea; --accent: #0f7f81; --accent-soft: #e0f1f1; --saffron: #f2b134; --saffron-deep: #7a4b00;
+  --bad: #c0392b; --caution: #b45d09;
+  --c-cloth: #3d5aa8; --c-coat: #0f7f81; --c-shoe: #b0602a; --c-bag: #5f7a1f; --c-scent: #b83b72;
+  --c-watch: #56627a; --c-beauty: #8456c9; --c-acc: #a17a00;
+  --bg: var(--canvas); --card: var(--surface);
+}
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #161616; --card: #202020; --text: #f2f2f2; --muted: #a0a0a5; --line: #333; --accent: #4cc497; --bad: #f97066; --caution: #fdb022; }
+  :root {
+    --ink: #0a1022; --ink-2: #1b2645; --canvas: #10172a; --surface: #182138; --text: #e9edf5; --muted: #9aa4bd;
+    --line: #2a3554; --accent: #3cc4c1; --accent-soft: #163a44; --saffron: #f5bd4f; --saffron-deep: #4a2e00;
+    --bad: #ff7a6b; --caution: #ffb547;
+    --c-cloth: #7f9cf0; --c-coat: #3cc4c1; --c-shoe: #e39a62; --c-bag: #a8c35a; --c-scent: #f07aac;
+    --c-watch: #a3afc7; --c-beauty: #b994f5; --c-acc: #e2bd45;
+  }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.7 Vazirmatn, system-ui, sans-serif; }
-main { max-width: 560px; margin: 0 auto; padding: 16px; }
-@media (min-width: 900px) {
-  main { max-width: 1040px; }
-  .workspace { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-  .workspace #results { position: sticky; top: 16px; }
+body { margin: 0; background: var(--canvas); color: var(--text); font: 16px/1.75 Vazirmatn, system-ui, sans-serif; font-feature-settings: "ss01"; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--saffron); outline-offset: 2px; }
+
+/* قاب برنامه: منوی کناری سرمه‌ای، روی گوشی نوار پایین. */
+.app { min-height: 100vh; }
+.rail { background: var(--ink); color: #fff; }
+.brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; }
+.brand b { display: block; font-size: 1.25rem; font-weight: 800; line-height: 1.2; }
+.brand small { display: block; font-size: .8rem; color: #aab4cf; }
+.mark { width: 40px; height: 40px; flex: none; }
+.rail nav a { display: flex; align-items: center; gap: 10px; color: #c9d1e6; text-decoration: none; font-weight: 600; border-radius: 10px; }
+.rail nav a[aria-current="page"] { color: var(--ink); background: var(--saffron); }
+.icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+main { padding: 20px 16px 104px; max-width: 1120px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin: 4px 0 18px; }
+h1 { font-size: 1.75rem; font-weight: 800; margin: 0; letter-spacing: -.01em; }
+
+@media (max-width: 799px) {
+  .rail { position: fixed; inset: auto 0 0 0; z-index: 10; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  .rail .brand { display: none; }
+  .rail nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .rail nav a { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: .78rem; }
 }
-.warn a { color: inherit; }
-.js #price-submit { display: none; }
-h1 { font-size: 1.3rem; margin: 0; }
-.top { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 16px; }
-.top a { color: var(--accent); text-decoration: none; font-weight: 700; }
-.top nav { display: flex; gap: 16px; }
-.save-box { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
-#save-product { margin-top: 12px; background: var(--card); color: var(--accent); border: 1px solid var(--accent); }
-.product h2 a { color: inherit; }
-.meta { color: var(--muted); font-size: .85rem; margin: 0 0 6px; }
-.up { color: var(--bad); }
-.down { color: var(--accent); }
-.actions { display: flex; gap: 8px; margin-top: 8px; }
-.actions a, .actions button { flex: 1; text-align: center; margin: 0; padding: 8px; border-radius: 8px; font-size: .9rem; }
-.actions a { border: 1px solid var(--accent); color: var(--accent); text-decoration: none; font-weight: 700; }
-.actions form { flex: 1; padding: 0; border: 0; margin: 0; background: none; }
-.actions button { width: 100%; background: none; color: var(--bad); border: 1px solid var(--line); }
-.search { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
-.search button { grid-column: 1 / -1; margin-top: 4px; }
-form, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-label { display: block; font-size: .9rem; color: var(--muted); margin: 12px 0 4px; }
+@media (min-width: 800px) {
+  .app { display: grid; grid-template-columns: 232px 1fr; }
+  .rail { position: sticky; top: 0; height: 100vh; padding: 24px 16px; display: flex; flex-direction: column; gap: 32px; }
+  .rail nav { display: flex; flex-direction: column; gap: 4px; }
+  .rail nav a { padding: 10px 12px; }
+  .rail nav a:hover:not([aria-current]) { background: var(--ink-2); color: #fff; }
+  main { padding: 32px 40px 48px; }
+}
+@media (min-width: 1100px) {
+  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; align-items: start; }
+  .workspace #results { position: sticky; top: 24px; }
+}
+.page-login .app { display: block; }
+.page-login main { max-width: 420px; margin: 0 auto; padding-top: 12vh; }
+.page-login .mark { width: 48px; height: 48px; }
+
+/* سطح‌ها */
+form, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+.card h2 { font-size: 1.05rem; font-weight: 700; margin: 0 0 10px; }
+label { display: block; font-size: .9rem; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
 label:first-child { margin-top: 0; }
-input, select, button { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+input, select, button { width: 100%; font: inherit; padding: 11px 14px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--canvas); color: var(--text); }
+input:focus, select:focus { border-color: var(--accent); outline: none; background: var(--surface); }
 input[inputmode] { direction: ltr; text-align: right; }
-.hint { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+#sourcePrice { font-size: 1.6rem; font-weight: 800; padding: 10px 14px; }
 button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; font-weight: 700; cursor: pointer; }
-.card h2 { font-size: 1rem; margin: 0 0 8px; }
-.row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+button:hover { filter: brightness(1.08); }
+.js #price-submit { display: none; }
+.hint, .note { font-size: .82rem; color: var(--muted); }
+.note-card { font-size: .92rem; }
+details { margin-top: 12px; font-size: .92rem; color: var(--muted); }
+summary { cursor: pointer; font-weight: 600; }
+.save-box { margin-top: 20px; padding-top: 16px; border-top: 1.5px dashed var(--line); }
+#save-product { margin-top: 14px; background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
 .row:last-child { border-bottom: 0; }
 .row span:first-child { color: var(--muted); }
-.hero { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 4px 0 2px; }
-.hero strong { font-size: 1.6rem; color: var(--accent); }
-.post-line { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--line); }
-.post-line s { opacity: .7; }
-.sub { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
-.sub b { color: var(--text); }
-.inline-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; padding: 0; border: 0; background: none; margin: 8px 0 0; }
-.inline-form label { margin: 0 0 4px; }
-.inline-form button { margin: 0; width: auto; padding: 10px 18px; }
-.radio { display: flex; gap: 16px; margin: 4px 0; color: var(--text); }
-.radio label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 1rem; }
-.radio input { width: auto; }
-.check { display: flex; gap: 8px; align-items: center; margin: 12px 0 0; color: var(--text); font-size: 1rem; }
-.check input { width: auto; margin: 0; }
-.tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tiers label { margin: 8px 0 4px; }
-.note { color: var(--muted); font-size: .8rem; }
-.note-card { font-size: .9rem; }
-.ok { color: var(--accent); font-weight: 700; }
 .total { font-weight: 700; font-size: 1.15rem; }
 .total span:last-child { color: var(--accent); }
+.ok { color: var(--accent); font-weight: 700; }
 .error { color: var(--bad); font-weight: 700; }
 .wait { color: var(--bad); }
 .warn { color: var(--bad); font-weight: 700; margin: 0 0 8px; }
 .warn.orange { color: var(--caution); }
+.warn a { color: inherit; }
+.up { color: var(--bad); }
+.down { color: var(--accent); }
+
+/* نتیجه: قیمت فروش روی اتیکت زعفرانی */
+.route-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.route-head h2 { margin: 0; }
+.price-tag { position: relative; display: inline-flex; flex-direction: column; margin: 14px 0 12px; padding: 12px 22px 12px 48px;
+  background: var(--saffron); color: #2b1a00; clip-path: polygon(0 50%, 26px 0, 100% 0, 100% 100%, 26px 100%); border-radius: 0 10px 10px 0; }
+.price-tag::before { content: ""; position: absolute; left: 18px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--surface); }
+.price-tag small { font-size: .85rem; font-weight: 600; opacity: .8; }
+.price-tag strong { font-size: clamp(1.9rem, 5vw, 2.5rem); font-weight: 900; line-height: 1.15; letter-spacing: -.01em; }
+.price-tag strong span { font-size: .45em; font-weight: 700; margin-right: 4px; }
+.price-tag.waiting { background: var(--line); color: var(--muted); }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
+.stat { flex: 1 1 140px; padding: 8px 12px; border-radius: 10px; background: var(--canvas); }
+.stat span { display: block; font-size: .8rem; color: var(--muted); }
+.stat b { font-size: 1.05rem; }
+.stat.profit { background: var(--accent-soft); }
+.stat.profit b { color: var(--accent); }
+.post-line { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1.5px dashed var(--saffron); }
+.post-line s { opacity: .7; }
+.sub { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
+.sub b { color: var(--text); }
+
+/* کالاها */
+.search { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; align-items: center; }
+.search button { margin: 0; width: auto; padding: 11px 20px; }
+.product { display: grid; grid-template-columns: auto 1fr; gap: 16px; border-inline-start: 5px solid var(--hue, var(--line)); }
+.cat-badge { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; color: var(--hue); background: color-mix(in srgb, var(--hue) 14%, transparent); }
+.cat-badge .icon { width: 26px; height: 26px; }
+.product h2 { margin: 0 0 6px; font-size: 1.1rem; }
+/* اسم‌های مخلوط فارسی و انگلیسی به همان ترتیبی که تایپ شده‌اند دیده شوند. */
+.product h2, .chips li, #title, #note { unicode-bidi: plaintext; text-align: right; }
+.product h2 a { color: inherit; text-decoration: none; }
+.product h2 a:hover { text-decoration: underline; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.chips li { font-size: .8rem; padding: 2px 10px; border-radius: 999px; background: var(--canvas); color: var(--muted); }
+.chips li.cat { color: var(--hue); background: color-mix(in srgb, var(--hue) 12%, transparent); font-weight: 700; }
+.actions { display: flex; gap: 8px; margin-top: 10px; }
+.actions a, .actions button { flex: 1; text-align: center; margin: 0; padding: 8px; border-radius: 10px; font-size: .9rem; }
+.actions a { border: 1.5px solid var(--accent); color: var(--accent); text-decoration: none; font-weight: 700; }
+.actions form { flex: 1; padding: 0; border: 0; margin: 0; background: none; }
+.actions button { width: 100%; background: none; color: var(--bad); border: 1.5px solid var(--line); }
+.empty { text-align: center; padding: 40px 20px; color: var(--muted); }
+.empty .icon { width: 40px; height: 40px; color: var(--saffron); }
+
+/* تنظیمات */
+.inline-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; padding: 0; border: 0; background: none; margin: 8px 0 0; }
+.inline-form label { margin: 0 0 4px; }
+.inline-form button { margin: 0; width: auto; padding: 11px 18px; }
+.radio { display: flex; gap: 16px; margin: 4px 0; color: var(--text); }
+.radio label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 1rem; font-weight: 400; }
+.radio input { width: auto; }
+.check { display: flex; gap: 8px; align-items: center; margin: 12px 0 0; color: var(--text); font-size: 1rem; font-weight: 400; }
+.check input { width: auto; margin: 0; }
+.tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tiers label { margin: 8px 0 4px; }
 .rate-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; background: none; }
 .rate-form input { flex: 1; }
-.rate-form button { width: auto; margin: 0; padding: 10px 18px; }
-details { margin-top: 8px; font-size: .9rem; color: var(--muted); }
-summary { cursor: pointer; }
-.qr { width: 200px; margin: 12px auto 4px; padding: 10px; background: #fff; border-radius: 8px; }
+.rate-form button { width: auto; margin: 0; padding: 11px 18px; }
+.qr { width: 200px; margin: 12px auto 4px; padding: 10px; background: #fff; border-radius: 10px; }
 .qr svg { display: block; width: 100%; height: auto; }
 .addr { text-align: center; font-weight: 700; font-size: 1.1rem; margin: 4px 0 12px; }
-</style>
-</head>
-<body>
-<main>
-${state.page === "login" ? `<header class="top"><h1>استودیو</h1></header>
-${renderLogin(state)}` : `<header class="top"><h1>${
-    { settings: "تنظیمات", products: "کالاها" }[state.page as string] ?? "قیمت‌گذاری"
-  }</h1>${
-    state.page === "settings" || state.page === "products"
-      ? `<a href="/">← برگشت</a>`
-      : `<nav><a href="/products">کالاها</a><a href="/settings">تنظیمات</a></nav>`
-  }</header>
-${
-  state.page === "settings"
-    ? renderSettings(state) + renderPhoneAccess(state.phone)
-    : state.page === "products"
-      ? renderProducts(state)
-      : renderMain(state, options)
-}`}
-</main>
-${state.page === "main" || state.page === undefined ? `<script>${quickModeScript}</script>` : ""}
-</body>
-</html>`;
+@media (max-width: 520px) {
+  .search { grid-template-columns: 1fr 1fr; }
+  .search input { grid-column: 1 / -1; }
+  .product { grid-template-columns: 1fr; gap: 10px; }
 }
+`;
 
 /** صفحه‌ی اصلی: قیمت لیر و دسته، و جواب. بقیه زیر «بیشتر». */
 function renderMain(state: PageState, options: string): string {
@@ -405,9 +541,16 @@ function renderProducts(state: PageState): string {
     .map((item) => {
       const title = item.title || "بی‌نام";
       const many = item.saved.length > 1;
-      return `<section class="card product">
+      const hue = CATEGORY_LOOK[item.categoryId]?.hue ?? "--muted";
+      return `<section class="card product" style="--hue: var(${hue})">
+  ${categoryBadge(item.categoryId)}
+  <div>
   <h2>${item.link ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
-  <p class="meta">${escapeHtml(names.get(item.categoryId) ?? item.categoryId)} · ${savedAtFormat.format(new Date(item.savedAt))}${item.note ? ` · ${escapeHtml(item.note)}` : ""}</p>
+  <ul class="chips">
+    <li class="cat">${escapeHtml(names.get(item.categoryId) ?? item.categoryId)}</li>
+    <li>${savedAtFormat.format(new Date(item.savedAt))}</li>
+    ${item.note ? `<li>${escapeHtml(item.note)}</li>` : ""}
+  </ul>
   ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many)).join("")}
   <div class="actions">
     <a href="/?edit=${item.id}">باز کردن</a>
@@ -415,6 +558,7 @@ function renderProducts(state: PageState): string {
       <input type="hidden" name="id" value="${item.id}">
       <button type="submit">حذف</button>
     </form>
+  </div>
   </div>
 </section>`;
     })
@@ -426,7 +570,7 @@ function renderProducts(state: PageState): string {
   <select name="category" aria-label="دسته"><option value="">همه‌ی دسته‌ها</option>${options}</select>
   <button type="submit">جست‌وجو</button>
 </form>
-${cards || `<p class="card note-card">${filtered ? "کالایی با این جست‌وجو نیست." : "هنوز کالایی ذخیره نشده. در صفحه‌ی قیمت‌گذاری، پایین فرم «ذخیره در کالاها» را بزن."}</p>`}`;
+${cards || `<div class="card empty">${svgIcon("box")}<p>${filtered ? "کالایی با این جست‌وجو نیست." : "هنوز کالایی ذخیره نشده. در «قیمت‌گذاری»، پایین فرم «ذخیره در کالاها» را بزن."}</p></div>`}`;
 }
 
 /** دسترسی از گوشی: رمز، آدرس و QR کد. */
@@ -518,11 +662,14 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   if (sale?.roundingGain) rows.push(["رُند کردن", `+${money(sale.roundingGain)}`]);
 
   const hero = !sale
-    ? `<div class="hero"><span>قیمت فروش</span><span class="wait">منتظر استعلام کرایه</span></div>`
-    : `<div class="hero"><span>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</span><strong>${money(sale.salePrice)}</strong></div>
-  <p class="sub">برایت تمام می‌شود <b>${money(sale.landedCost)}</b> · سود <b>${money(sale.profit)}</b></p>
-  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b> · <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`;
-  return `<section class="card">
+    ? `<div class="price-tag waiting"><small>قیمت فروش</small><strong>منتظر استعلام کرایه</strong></div>`
+    : `<div class="price-tag"><small>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</small><strong>${tomanFormat.format(sale.salePrice)}<span>تومان</span></strong></div>
+  <div class="stats">
+    <p class="stat"><span>برایت تمام می‌شود</span><b>${money(sale.landedCost)}</b></p>
+    <p class="stat profit"><span>سود تو</span><b>${money(sale.profit)}</b></p>
+  </div>
+  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`;
+  return `<section class="card route">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
   ${hero}
