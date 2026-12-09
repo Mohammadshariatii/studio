@@ -10,7 +10,7 @@ import {
 import { toMinorUnits } from "./numbers.ts";
 import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
-import { capDiscountedSale, priceSale, type MarginChoice } from "./pricing.ts";
+import { capAtOriginal, priceSale, type MarginChoice } from "./pricing.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -89,8 +89,8 @@ export interface RoutePricing {
   /** قیمت تمام‌شده و قیمت فروش؛ تا قیمت روش معلوم نیست (کرایه‌ی استعلامی) null. */
   sale: SalePricing | null;
   /**
-   * برای پست: قیمت خط‌خورده‌ی Trendyol با همان فرمول و سود عادی (بدون سود اضافه‌ی تخفیف)،
-   * و درصد آف قیمت فروش نسبت به آن، رو به پایین. وقتی قیمت قبل نیست یا بالاتر نیست، null.
+   * برای پست: مبلغ کالا بدون تخفیف (قیمت خط‌خورده × نرخ، رو به پایین به هزار)،
+   * و درصد آف قیمت فروش نسبت به آن، رو به پایین. وقتی قیمت قبل نیست یا آف کمتر از ۵٪ است، null.
    */
   beforeDiscount: { price: number; percentOff: number } | null;
   warnings: PricingWarning[];
@@ -111,8 +111,8 @@ export interface SalePricing {
   realMarginPercent: number;
   /** مبلغی که رُند کردن قیمت فروش به سود اضافه کرده. */
   roundingGain: number;
-  /** با تیک تخفیف، قیمت به سقف «تمام‌شده‌ی بی‌تخفیف» خورد و پایین آمد. */
-  cappedAtUndiscounted: boolean;
+  /** قیمت به سقف «مبلغ کالا بدون تخفیف» خورد و پایین آمد. */
+  cappedAtOriginal: boolean;
 }
 
 /**
@@ -144,7 +144,8 @@ export interface TierInput {
 export type PricingWarning =
   | { kind: "stale-route-rate"; severity: "red" | "orange"; ageDays: number; message: string }
   | { kind: "estimated-shipping"; severity: "orange"; message: string }
-  | { kind: "high-markup"; severity: "orange"; message: string };
+  | { kind: "high-markup"; severity: "orange"; message: string }
+  | { kind: "above-original"; severity: "red"; message: string };
 
 /** آخرین نرخ یک روش فعال و سنش. */
 export interface RouteRateStatus {
@@ -174,6 +175,9 @@ const LIQUID_CATEGORIES = new Set(["perfume", "cologne"]);
 // حساب داخلی به «هزارم تومان» و عدد صحیح است، تا خطای اعشار پیش نیاید.
 const MILLI = 1000;
 const toWholeToman = (milli: number) => Math.floor(milli / MILLI);
+
+/** آف کمتر از این در پست ارزش گفتن ندارد. */
+const MIN_POST_PERCENT_OFF = 5;
 
 export function createStudio({ store, clock }: StudioDeps) {
   return {
@@ -375,13 +379,24 @@ export function createStudio({ store, clock }: StudioDeps) {
           let sale = priceSale(routePrice, choice, discounted, settings);
           let beforeDiscount: RoutePricing["beforeDiscount"] = null;
           if (originalKurus > kurus) {
-            const before = priceSale(routePriceOf(originalKurus * rate.toman * 10), choice, false, settings);
-            if (discounted) {
-              const normal = priceSale(routePrice, choice, false, settings);
-              sale = capDiscountedSale(sale, normal.salePrice, before.landedCost, settings.saleRounding);
+            const originalGoods = toWholeToman(originalKurus * rate.toman * 10);
+            const { aboveOriginal, ...capped } = capAtOriginal(
+              sale,
+              originalGoods,
+              settings,
+            );
+            sale = capped;
+            if (aboveOriginal) {
+              warnings.push({
+                kind: "above-original",
+                severity: "red",
+                message: "تخفیف این کالا آن‌قدر کم است که زیر قیمت بی‌حراجش کف سود نمی‌ماند؛ قیمتت از قیمت اصلی کالا بالاتر است. فروختنش به‌عنوان حراج نمی‌صرفد.",
+              });
             }
-            const percentOff = Math.floor((1 - sale.salePrice / before.salePrice) * 100);
-            if (percentOff > 0) beforeDiscount = { price: before.salePrice, percentOff };
+            // قیمت قبل در پست همان قیمتی است که مشتری در لینک می‌بیند (به تومان، رو به پایین به هزار).
+            const beforePrice = Math.floor(originalGoods / 1000) * 1000;
+            const percentOff = Math.floor((1 - sale.salePrice / beforePrice) * 100);
+            if (percentOff >= MIN_POST_PERCENT_OFF) beforeDiscount = { price: beforePrice, percentOff };
           }
           // کالای ارزان با کف سود از رقبا گران‌تر درمی‌آید. کالای حراجی برند استثناست: سود بالا آنجا طبیعی است.
           if (!discounted && sale.profit * 2 > sale.landedCost) {

@@ -45,25 +45,28 @@ export function roundDownSalePrice(toman: number, pattern: SaleRounding): number
 }
 
 /**
- * سقف سود اضافه‌ی تخفیف: قیمت فروش با تیک تخفیف از قیمت تمام‌شده‌ی همان کالا بدون حراج بالاتر نمی‌رود،
- * ولی از قیمت عادی (بدون تیک) هم پایین‌تر نمی‌آید.
+ * سقف قیمت فروش: مبلغ کالا بدون تخفیف (قیمت خط‌خورده × نرخ)، رُند رو به پایین.
+ * مشتری‌ای که لینک را باز کند، نباید ببیند گران‌تر از قیمت بی‌حراج خود کالا می‌فروشی.
+ * استثنا: اگر زیر سقف، کف سود نمی‌ماند، کف سود حفظ می‌شود (aboveOriginal).
  */
-export function capDiscountedSale(
+export function capAtOriginal(
   sale: SalePricing,
-  normalSalePrice: number,
-  undiscountedLanded: number,
-  pattern: SaleRounding,
-): SalePricing {
-  const limit = Math.max(normalSalePrice, roundDownSalePrice(undiscountedLanded, pattern));
-  if (sale.salePrice <= limit) return sale;
-  const profit = limit - sale.landedCost;
+  originalGoodsToman: number,
+  settings: PricingSettings,
+): SalePricing & { aboveOriginal: boolean } {
+  const ceiling = roundDownSalePrice(originalGoodsToman, settings.saleRounding);
+  if (sale.salePrice <= ceiling) return { ...sale, aboveOriginal: false };
+  const withFloor = roundUpSalePrice(sale.landedCost + settings.minProfitToman, settings.saleRounding);
+  const price = Math.max(ceiling, Math.min(sale.salePrice, withFloor));
+  const profit = price - sale.landedCost;
   return {
     ...sale,
-    salePrice: limit,
+    salePrice: price,
     profit,
-    realMarginPercent: (profit / limit) * 100,
+    realMarginPercent: (profit / price) * 100,
     roundingGain: 0,
-    cappedAtUndiscounted: true,
+    cappedAtOriginal: price < sale.salePrice,
+    aboveOriginal: price > ceiling,
   };
 }
 
@@ -116,6 +119,6 @@ export function priceSale(
     profit,
     realMarginPercent: (profit / salePrice) * 100,
     roundingGain: salePrice - beforeRounding,
-    cappedAtUndiscounted: false,
+    cappedAtOriginal: false,
   };
 }

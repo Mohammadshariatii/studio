@@ -333,33 +333,46 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.sale?.salePrice).toBe(17_990_000); // 13,558,000 × 1.32 = 17,896,560
     });
 
-    it("قیمت قبل از تخفیف Trendyol با همان فرمول به تومان می‌رسد و درصد آف حساب می‌شود (برای پست)", () => {
+    it("برای پست، قیمت قبل همان مبلغ کالا بدون تخفیف است (قیمت خط‌خورده × نرخ) و درصد آف رو به پایین", () => {
       const shoes = { sourcePrice: "1989.06", categoryId: "shoes", discounted: true };
       const r = intermediary(studio().priceProduct({ ...shoes, originalPrice: "4000" }));
-      // قبل: ۴٬۰۰۰ × ۶٬۴۹۰ + ۶۵۰٬۰۰۰ = ۲۶٬۶۱۰٬۰۰۰؛ با سود عادی ۱۷٪ = ۳۱٬۱۳۳٬۷۰۰، رُند بالا ۳۱٬۴۹۰٬۰۰۰.
-      // الان ۱۷٬۹۹۰٬۰۰۰؛ آف = ۴۲٫۸٪ که رو به پایین ۴۲ گفته می‌شود تا ادعا بزرگ‌تر از واقعیت نباشد.
-      expect(r.beforeDiscount).toEqual({ price: 31_490_000, percentOff: 42 });
+      // قبل: ۴٬۰۰۰ × ۶٬۴۹۰ = ۲۵٬۹۶۰٬۰۰۰. الان ۱۷٬۹۹۰٬۰۰۰؛ آف ۳۰٫۷٪ که ۳۰ گفته می‌شود تا ادعا بزرگ‌تر از واقعیت نباشد.
+      expect(r.beforeDiscount).toEqual({ price: 25_960_000, percentOff: 30 });
+      // آف کمتر از ۵٪ ارزش پست ندارد: Converse ۱۴٬۹۲۰٬۰۰۰ ← ۱۴٬۴۹۰٬۰۰۰ فقط ۲٪ است.
+      const converse = { sourcePrice: "1839.2", categoryId: "shoes", originalPrice: "2299" };
+      expect(intermediary(studio().priceProduct(converse)).beforeDiscount).toBeNull();
       // بدون قیمت قبل، یا وقتی قیمت قبل بالاتر نیست، چیزی برای پست نیست.
       expect(intermediary(studio().priceProduct(shoes)).beforeDiscount).toBeNull();
       expect(intermediary(studio().priceProduct({ ...shoes, originalPrice: "1989.06" })).beforeDiscount).toBeNull();
     });
 
-    it("با تیک تخفیف، قیمت فروش از قیمت تمام‌شده‌ی بی‌تخفیف کالا بالاتر نمی‌رود", () => {
-      // Converse با ۲۰٪ تخفیف: سود اضافه‌ی تخفیف (۱۷٪ + ۱۵٪) قیمت را به ۱۶٬۹۹۰٬۰۰۰ می‌رساند،
-      // ولی همین کالا بی‌حراج ۲٬۲۹۹ × ۶٬۴۹۰ + ۶۵۰٬۰۰۰ = ۱۵٬۵۷۰٬۰۰۰ تمام می‌شد.
-      // پس سقف ۱۵٬۴۹۰٬۰۰۰ است (بزرگ‌ترین قیمت رُند زیر آن).
-      const converse = { sourcePrice: "1839.2", categoryId: "shoes", discounted: true, originalPrice: "2299" };
-      const r = intermediary(studio().priceProduct(converse));
-      expect(r.sale?.salePrice).toBe(15_490_000);
-      expect(r.sale?.profit).toBe(15_490_000 - 12_586_000);
-      expect(r.sale?.cappedAtUndiscounted).toBe(true);
-      // سقف هیچ‌وقت قیمت را از قیمت عادی (بدون تیک) پایین‌تر نمی‌برد.
-      const normal = intermediary(studio().priceProduct({ ...converse, discounted: false }));
-      expect(normal.sale?.salePrice).toBe(14_990_000);
+    it("قیمت فروش از مبلغ کالا بدون تخفیف (قیمت خط‌خورده × نرخ) بالاتر نمی‌رود", () => {
+      // Converse با ۲۰٪ تخفیف: مبلغ بی‌تخفیف ۲٬۲۹۹ × ۶٬۴۹۰ = ۱۴٬۹۲۰٬۵۱۰؛ سقف رُند ۱۴٬۴۹۰٬۰۰۰.
+      // چه تیک تخفیف بخورد (۱۶٬۹۹۰٬۰۰۰) چه نه (۱۴٬۹۹۰٬۰۰۰)، قیمت به سقف پایین می‌آید.
+      const converse = { sourcePrice: "1839.2", categoryId: "shoes", originalPrice: "2299" };
+      for (const discounted of [true, false]) {
+        const r = intermediary(studio().priceProduct({ ...converse, discounted }));
+        expect(r.sale?.salePrice).toBe(14_490_000);
+        expect(r.sale?.profit).toBe(14_490_000 - 12_586_000);
+        expect(r.sale?.cappedAtOriginal).toBe(true);
+        expect(r.warnings.map((w) => w.kind)).not.toContain("above-original");
+      }
       // حراج بزرگ به سقف نمی‌رسد.
-      const big = intermediary(studio().priceProduct({ ...converse, originalPrice: "5000" }));
+      const big = intermediary(studio().priceProduct({ ...converse, discounted: true, originalPrice: "5000" }));
       expect(big.sale?.salePrice).toBe(16_990_000);
-      expect(big.sale?.cappedAtUndiscounted).toBe(false);
+      expect(big.sale?.cappedAtOriginal).toBe(false);
+      // بدون قیمت قبل، سقفی نیست.
+      expect(intermediary(studio().priceProduct({ sourcePrice: "1839.2", categoryId: "shoes" })).sale?.cappedAtOriginal).toBe(false);
+    });
+
+    it("اگر زیر مبلغ بی‌تخفیف، کف سود نمی‌ماند، کف سود حفظ می‌شود و هشدار می‌دهد", () => {
+      // تخفیف خیلی کم: ۱٬۹۰۰ × ۶٬۴۹۰ = ۱۲٬۳۳۱٬۰۰۰ (سقف ۱۱٬۹۹۰٬۰۰۰) ولی تمام‌شده ۱۲٬۵۸۶٬۰۰۰ است.
+      // کف سود ۱٫۲ میلیون: ۱۳٬۷۸۶٬۰۰۰ رُند بالا ۱۳٬۹۹۰٬۰۰۰.
+      const r = intermediary(
+        studio().priceProduct({ sourcePrice: "1839.2", categoryId: "shoes", originalPrice: "1900" }),
+      );
+      expect(r.sale?.salePrice).toBe(13_990_000);
+      expect(r.warnings.map((w) => w.kind)).toContain("above-original");
     });
 
     it("مبلغ کالا بدون تخفیف هم جدا نشان داده می‌شود (قیمت خط‌خورده × نرخ، بدون کرایه)", () => {
