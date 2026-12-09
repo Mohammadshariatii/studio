@@ -295,7 +295,58 @@ describe("کارت‌های کالاهای مشابه (Benzer Ürünler)", () =>
     );
   });
 
+  it("صفحه‌ی جست‌وجو لینک نسبی دارد؛ لینک کامل ساخته می‌شود", () => {
+    const relative = similarHtml.replaceAll('href="https://www.trendyol.com/', 'href="/');
+    const cards = readProductCards(relative);
+    expect(cards).toHaveLength(4);
+    expect(cards[0]!.link).toBe("https://www.trendyol.com/u-s-polo-assn/erkek-siyah-mont-50312003-vr046-p-1052930950");
+  });
+
   it("صفحه‌ی بی‌کارت، فهرست خالی", () => {
     expect(readProductCards("<html><body>404</body></html>")).toEqual([]);
+  });
+});
+
+const searchHtml = readFileSync(new URL("./fixtures/trendyol-search-cards.html", import.meta.url), "utf8");
+
+describe("کارت‌های صفحه‌ی جست‌وجوی Trendyol (نمونه‌ی واقعی Calvin Klein)", () => {
+  const cards = readProductCards(searchHtml, "");
+  const byId = (id: string) => cards.find((c) => c.link.endsWith(`-p-${id}`));
+
+  it("همه‌ی کارت‌ها، با لینک کامل حتی وقتی لینک صفحه نسبی است", () => {
+    expect(cards).toHaveLength(11);
+    expect(byId("974602042")!.link).toBe(
+      "https://www.trendyol.com/calvin-klein/erkek-cuzdanlari-folyo-kabartmali-yeni-tasarim-fatura-katlamali-p-974602042",
+    );
+  });
+
+  it("کوپن («150 TL Kupon») قیمت کالا حساب نمی‌شود", () => {
+    expect(byId("974602042")).toMatchObject({ sourcePrice: "3413.52", originalPrice: "3448", brand: "Calvin Klein" });
+    expect(byId("1180737973")).toMatchObject({ sourcePrice: "3159.2", originalPrice: "3399.2" });
+    const scarf = byId("1265088494")!;
+    expect(scarf.sourcePrice).toBe("1999");
+    expect(scarf.originalPrice).toBeUndefined();
+  });
+
+  it("قیمت هر دانه‌ی بسته («460,32 TL /adet») قیمت تخفیف نیست", () => {
+    const pack = byId("204345100")!;
+    expect(pack.sourcePrice).toBe("1380.95");
+    expect(pack.originalPrice).toBeUndefined();
+  });
+
+  it("امتیاز و تعداد نظر خوانده می‌شود", () => {
+    expect(byId("974602042")).toMatchObject({ rating: "4.5", reviews: 206 });
+  });
+
+  it("اسم‌های انگلیسی و لباس زیر هم دسته می‌گیرند", () => {
+    expect(byId("974602042")!.categoryId).toBe("accessory"); // Cüzdan
+    expect(byId("1265088494")!.categoryId).toBe("accessory"); // Scarf
+    expect(byId("974601839")!.categoryId).toBe("accessory"); // Wallet
+    expect(byId("983971767")!.categoryId).toBe("bag"); // SHOULDER BAG
+    expect(byId("1019191338")!.categoryId).toBe("boots"); // BOOT
+    expect(byId("923464332")!.categoryId).toBe("tshirt"); // Boxer
+    expect(byId("1110427079")!.categoryId).toBe("tshirt"); // Deniz Şortu
+    expect(byId("856784372")!.categoryId).toBe("sweatpants"); // JOG PANT
+    expect(byId("1253875972")!.categoryId).toBe("cosmetics"); // Body Mist
   });
 });

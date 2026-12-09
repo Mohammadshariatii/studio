@@ -94,7 +94,7 @@
   // ترتیب مهم است: اولین قاعده‌ای که جور شود، دسته است. متن پیش از مقایسه fold می‌شود.
   // کالاهایی که دسته‌ی خودشان را ندارند به دسته‌ای می‌روند که وزن معمولش نزدیک‌تر است
   // (مثلاً پیراهن (Gömlek) و دامن ← بافت ۰٫۵ کیلو؛ بلوز و شلوارک ← تیشرت ۰٫۲ کیلو).
-  const PUFFER = /sisme|puffer|kaban|palto|parka|trenckot|\bkase\b/;
+  const PUFFER = /sisme|puffer|\bpufr\b|kaban|palto|parka|trenckot|\bkase\b/;
   const CATEGORY_RULES = [
     [/deodorant|kordon/, (t) => (/deodorant/.test(t) ? "cosmetics" : "accessory")],
     [/parfum|\bedp\b|\bedt\b|kolonya|eau de/, (t, all) => (/erkek/.test(all) ? "cologne" : "perfume")],
@@ -102,15 +102,15 @@
     [/makyaj|\bruj\b|maskara|fondoten|cilt bakim|sac bakim|kozmetik|\boje\b|nemlendirici|serum|sampuan|allik|kapatici|body mist/, "cosmetics"],
     [PUFFER, "puffer"],
     [/\bmont\b|ceket|yagmurluk|ruzgarlik|blazer|yelek/, "jacket"],
-    [/\bbot(u|lar)?\b|cizme|postal|bootie/, "boots"],
+    [/\bbot(u|lar)?\b|cizme|postal|bootie|\bboots?\b|rainboot/, "boots"],
     [/ayakkabi|sneaker|loafer|babet|terlik|sandalet|espadril|makosen|stiletto/, "shoes"],
-    [/canta/, "bag"],
+    [/canta|\bbag\b|\btote\b/, "bag"],
     // «Eşofman Altı/Takımı» و جاگر گرمکن‌اند، نه جین. «Eşofman Üstü» (بالاتنه) بافت است.
-    [/esofman(?! ?ustu)|jogger|sweatpant/, "sweatpants"],
+    [/esofman(?! ?ustu)|jogger|sweatpant|jog pant/, "sweatpants"],
     [/\bjean|\bkot\b|pantolon|\bchino/, "jeans"],
     [/kazak|hirka|triko|suveter|sweat|\bpolar\b|kapusonlu|hoodie|gomlek|elbise|tulum|tunik|esofman|pijama|etek/, "knit"],
-    [/t-shirt|tisort|\btshirt|polo yaka|atlet|\bbody\b|bluz|\bcrop\b|bustiyer|bralet|\bsort\b|tayt|mayo|bikini|ic camasir|sutyen/, "tshirt"],
-    [/aksesuar|\btaki|kolye|kupe|bileklik|yuzuk|\bkemer\b|sapka|\bbere\b|atki|\bsal\b|eldiven|gozluk|cuzdan|kartlik|corap|kravat|\btoka\b/, "accessory"],
+    [/t-shirt|tisort|\btshirt|polo yaka|atlet|\bbody\b|bluz|\bcrop\b|bustiyer|bralet|\bsortu?\b|tayt|mayo|bikini|ic camasir|sutyen|boxer|\bkulot|tanga|\bthong|\btrunk|\btee\b|polo shirt|\bt shirt/, "tshirt"],
+    [/aksesuar|\btaki|kolye|kupe|bileklik|yuzuk|\bkemer\b|sapka|\bbere\b|atki|\bsal\b|eldiven|gozluk|cuzdan|kartlik|corap|kravat|\btoka\b|wallet|card ?case|cardholder|\bbelt\b|gloves?\b|beanie|scarf/, "accessory"],
   ];
 
   /**
@@ -284,9 +284,10 @@
    * کمترین قیمت کارت قیمت سبد است و بیشترین، قیمت خط‌خورده.
    */
   function readProductCards(html, currentLink) {
-    const anchor = /<a\b[^>]*href="(https:\/\/www\.trendyol\.com\/[a-z0-9-]+\/[^"/?#]+-p-\d+)(?:[?#][^"]*)?"[^>]*>/g;
+    // صفحه‌ی کالا لینک کامل دارد، صفحه‌ی جست‌وجو لینک نسبی («/marka/urun-p-123»).
+    const anchor = /<a\b[^>]*href="(?:https:\/\/www\.trendyol\.com)?(\/[a-z0-9-]+\/[^"/?#]+-p-\d+)(?:[?#][^"]*)?"[^>]*>/g;
     const starts = [];
-    for (const m of html.matchAll(anchor)) starts.push({ index: m.index, tag: m[0], link: m[1] });
+    for (const m of html.matchAll(anchor)) starts.push({ index: m.index, tag: m[0], link: `https://www.trendyol.com${m[1]}` });
     const skip = productId(currentLink);
     const seen = new Set();
     const cards = [];
@@ -297,7 +298,11 @@
       const chunk = html.slice(a.index, end);
       const text = decode(chunk.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
       // کوپن‌ها («1500 TL'ye 300 TL İndirim») قیمت کالا نیستند.
-      const withoutCoupons = text.replace(/Kod:[^|]*?[İi]ndirim/g, " ").replace(/\d[\d.,]*\s*TL\s*['’]\S*/g, " ");
+      const withoutCoupons = text
+        .replace(/Kod:[^|]*?[İi]ndirim/g, " ")
+        .replace(/\d[\d.,]*\s*TL\s*Kupon/gi, " ")
+        // قیمت هر دانه‌ی بسته‌ی چندتایی («460,32 TL /adet») قیمت خط‌خورده نیست.
+        .replace(/\d[\d.,]*\s*TL\s*\/\s*adet/gi, " ").replace(/\d[\d.,]*\s*TL\s*['’]\S*/g, " ");
       const prices = [...withoutCoupons.matchAll(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*TL\b(?!\s*[İi]ndirim)/g)]
         .map((m) => toNumber(m[1]))
         .filter((n) => n !== undefined);
@@ -313,7 +318,7 @@
       if (was > price) card.originalPrice = priceText(was);
       const categoryId = guessCategory([], title, undefined, brand);
       if (categoryId) card.categoryId = categoryId;
-      const rating = /card-rating-text"[^>]*>([\d.]+)</.exec(chunk)?.[1];
+      const rating = /(?:card-rating-text|average-rating)"[^>]*>([\d.]+)</.exec(chunk)?.[1];
       if (rating) card.rating = rating;
       const reviews = /\((\d+)\)/.exec(text)?.[1];
       if (reviews) card.reviews = Number(reviews);

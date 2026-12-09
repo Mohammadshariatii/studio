@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SIMILAR, parseSimilarCards } from "../src/core/similar.ts";
+import { MAX_SIMILAR, guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../src/core/similar.ts";
+import { UserError } from "../src/core/errors.ts";
 
 const good = {
   title: "Erkek Siyah Mont",
@@ -34,6 +35,45 @@ describe("کالاهای مشابهی که افزونه می‌فرستد", () =
   });
 
   it(`بیشتر از ${MAX_SIMILAR} کالا یک‌جا بررسی نمی‌شود`, () => {
-    expect(parseSimilarCards(JSON.stringify(Array(50).fill(good)))).toHaveLength(MAX_SIMILAR);
+    const many = Array.from({ length: MAX_SIMILAR + 20 }, (_, i) => ({ ...good, link: `${good.link}${i}` }));
+    expect(parseSimilarCards(JSON.stringify(many))).toHaveLength(MAX_SIMILAR);
+  });
+});
+
+describe("جست‌وجوی حراج در Trendyol", () => {
+  it("برند، دسته و جنسیت به یک جست‌وجوی Trendyol تبدیل می‌شوند", () => {
+    const url = new URL(saleSearchUrl({ brand: "Calvin Klein", categoryId: "bag", gender: "kadin" }));
+    expect(url.origin + url.pathname).toBe("https://www.trendyol.com/sr");
+    expect(url.searchParams.get("q")).toBe("kadın Calvin Klein çanta");
+  });
+
+  it("دسته و جنسیت اختیاری‌اند؛ برند خالی خطاست", () => {
+    expect(new URL(saleSearchUrl({ brand: " Lacoste ", categoryId: "", gender: "" })).searchParams.get("q")).toBe("Lacoste");
+    expect(new URL(saleSearchUrl({ brand: "Nike", categoryId: "sweatpants", gender: "erkek" })).searchParams.get("q")).toBe(
+      "erkek Nike eşofman altı",
+    );
+    expect(() => saleSearchUrl({ brand: "  ", categoryId: "bag", gender: "" })).toThrow(UserError);
+  });
+
+  it("پیش‌فرض فیلترها از متن جست‌وجوی همان صفحه حدس زده می‌شود", () => {
+    expect(guessSearchFilter("https://www.trendyol.com/sr?q=kad%C4%B1n+Calvin+Klein+%C3%A7anta&qt=x")).toEqual({
+      query: "kadın Calvin Klein çanta",
+      categoryId: "bag",
+    });
+    expect(guessSearchFilter("https://www.trendyol.com/sr?q=calvin+klein")).toEqual({ query: "calvin klein" });
+    expect(guessSearchFilter("https://www.trendyol.com/x/y-p-1")).toEqual({});
+    expect(guessSearchFilter("not a url")).toEqual({});
+  });
+});
+
+describe("لینک کوتاه", () => {
+  it("یک کالا دو بار (مثلاً آگهی و نتیجه‌ی عادی) فقط یک بار می‌آید", () => {
+    const cards = parseSimilarCards(JSON.stringify([good, { ...good, link: good.link.replace("https://www.trendyol.com", "") }]));
+    expect(cards).toHaveLength(1);
+  });
+
+  it("لینک بدون دامنه دوباره لینک کامل Trendyol می‌شود", () => {
+    const [card] = parseSimilarCards(JSON.stringify([{ title: "x", link: "/calvin-klein/canta-p-42", sourcePrice: "1999.9" }]));
+    expect(card!.link).toBe("https://www.trendyol.com/calvin-klein/canta-p-42");
   });
 });

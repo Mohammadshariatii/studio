@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
-import { parseSimilarCards } from "../core/similar.ts";
+import { guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../core/similar.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -82,10 +82,11 @@ const emptyValues: FormValues = {
   note: "",
   productId: "",
   similar: "",
+  source: "",
 };
 
-// آدرسی که افزونه با کالاهای مشابه می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
-createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
+// آدرسی که افزونه با کالاهای یک صفحه (تا ۱۵۰ کارت) می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
+createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
     const addr = req.socket.remoteAddress;
@@ -260,6 +261,22 @@ createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
       return sendPage(res, state);
     }
 
+    if (req.method === "GET" && url.pathname === "/find") {
+      // «پیدا کردن حراج»: استودیو خودش سراغ Trendyol نمی‌رود، فقط به جست‌وجوی همان می‌فرستد.
+      const find = {
+        brand: url.searchParams.get("brand") ?? "",
+        categoryId: url.searchParams.get("categoryId") ?? "",
+        gender: url.searchParams.get("gender") ?? "",
+      };
+      try {
+        res.writeHead(303, { location: saleSearchUrl(find) }).end();
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        sendPage(res, { ...baseState(), find: { ...find, error: e.message } });
+      }
+      return;
+    }
+
     if (url.pathname !== "/") return notFound(res);
 
     const state: PageState = baseState();
@@ -280,9 +297,11 @@ createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
         productId: String(product.id),
       };
       Object.assign(state, priceForm(state.values));
-    } else if (req.method === "GET" && url.searchParams.has("link")) {
+    } else if (req.method === "GET" && (url.searchParams.has("link") || url.searchParams.has("source"))) {
       // افزونه‌ی Chrome استودیو را با مقدارهای خوانده‌شده از صفحه‌ی Trendyol باز می‌کند.
       state.values = readPriceForm(url.search.slice(1));
+      // «note» آدرس پیام افزونه است، نه یادداشت کالا؛ نباید با کالا ذخیره شود.
+      state.values.note = "";
       const note = url.searchParams.get("note");
       if (note) state.note = note;
       // بدون دسته‌ی حدس‌زده، حساب نمی‌شود تا قیمت اشتباهِ مطمئن‌نما نشان داده نشود.
@@ -297,6 +316,8 @@ createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
     }
 
     if (state.values.similar) state.similar = studio.compareSimilar(parseSimilarCards(state.values.similar));
+    // افزونه روی صفحه‌ی جست‌وجو یا حراج (نه صفحه‌ی کالا) فقط کارت‌ها را می‌فرستد.
+    if (state.values.source) state.listing = guessSearchFilter(state.values.source);
     sendPage(res, state);
   } catch (e) {
     console.error(e);
@@ -323,6 +344,7 @@ function readPriceForm(body: string): FormValues {
     note: form.get("note") ?? "",
     productId: form.get("productId") ?? "",
     similar: form.get("similar") ?? "",
+    source: form.get("source") ?? "",
   };
 }
 
@@ -434,7 +456,7 @@ function readBody(req: import("node:http").IncomingMessage): Promise<string> {
     req.setEncoding("utf8");
     req.on("data", (chunk: string) => {
       body += chunk;
-      if (body.length > 100_000) req.destroy(new Error("درخواست خیلی بزرگ است"));
+      if (body.length > 600_000) req.destroy(new Error("درخواست خیلی بزرگ است"));
     });
     req.on("end", () => resolve(body));
     req.on("error", reject);

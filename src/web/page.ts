@@ -37,6 +37,8 @@ export interface FormValues extends Required<PriceInput> {
   productId: string;
   /** کالاهای مشابه همان صفحه (JSON افزونه)؛ در فرم می‌ماند تا با «حساب کن» گم نشود. */
   similar: string;
+  /** صفحه‌ی جست‌وجو یا حراج Trendyol که افزونه کارت‌هایش را فرستاده (نه صفحه‌ی کالا). */
+  source: string;
 }
 
 /** وضعیت نرخ یک روش برای بخش «نرخ امروز». */
@@ -67,6 +69,10 @@ export interface PageState {
   error?: string;
   /** کالاهای مشابه همان صفحه‌ی Trendyol، مرتب از بهترین. */
   similar?: SimilarOffer[];
+  /** کارت‌ها از صفحه‌ی جست‌وجو آمده‌اند؛ متن جست‌وجو و دسته‌ی حدس‌زده برای پیش‌فرض فیلترها. */
+  listing?: { query?: string; categoryId?: string };
+  /** فرم «پیدا کردن حراج» وقتی خطا داشت (مثلاً برند خالی). */
+  find?: { brand: string; categoryId: string; gender: string; error?: string };
 }
 
 export interface PhoneAccessView {
@@ -127,7 +133,7 @@ ${page === "login" ? "" : `<aside class="rail">
 ${body}
 </main>
 </div>
-${page === "main" ? `<script>${quickModeScript}</script>` : ""}
+${page === "main" ? `<script>${quickModeScript}</script><script>${similarFilterScript}</script>` : ""}
 </body>
 </html>`;
 }
@@ -319,9 +325,24 @@ summary { cursor: pointer; font-weight: 600; }
 .similar-sale { font-weight: 700; }
 .similar-profit { font-size: .85rem; color: var(--muted); }
 .similar-open { font-size: .85rem; }
+.similar-row[hidden] { display: none; }
+.similar-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: end; font-size: .85rem; }
+.similar-actions form, .find-form { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; }
+.link-button { width: auto; margin: 0; padding: 0; background: none; border: 0; color: var(--accent); font-weight: 400; text-decoration: underline; }
+.similar-filters { display: none; }
+.js .similar-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 14px 0 4px; padding: 12px; border-radius: 12px; background: var(--canvas); }
+.similar-filters label { margin: 0; flex: 1 1 130px; }
+.similar-filters label.check { flex: 0 1 auto; align-self: center; font-size: .9rem; }
+.similar-filters select { margin-top: 4px; padding: 8px 10px; }
+.similar-count { flex-basis: 100%; font-size: .88rem; font-weight: 700; color: var(--text); }
+.find-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; align-items: end; }
+.find-form label { margin: 0; }
+.find-form input, .find-form select { margin-top: 6px; }
+.find-form button { margin: 0; }
 @media (max-width: 640px) {
   .similar-row { grid-template-columns: auto minmax(0, 1fr); }
   .similar-nums { grid-column: 1 / -1; justify-items: start; text-align: start; grid-template-columns: repeat(2, auto); justify-content: space-between; }
+  .similar-actions { grid-column: 1 / -1; justify-content: start; }
 }
 .post-line { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1.5px dashed var(--saffron); }
 .post-line s { opacity: .7; }
@@ -383,10 +404,11 @@ function renderMain(state: PageState, options: string): string {
   );
   return `${renderBackupBanner(state.backup)}${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
+${state.listing ? renderSimilar(state) : ""}
 <div class="workspace">
 <form id="price-form" method="post" action="/">
   <label for="sourcePrice">قیمت (لیر)</label>
-  <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required autofocus autocomplete="off" value="${escapeHtml(v.sourcePrice)}" placeholder="قیمت سبد خرید">
+  <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required${state.listing ? "" : " autofocus"} autocomplete="off" value="${escapeHtml(v.sourcePrice)}" placeholder="قیمت سبد خرید">
 
   <label for="categoryId">دسته</label>
   <select id="categoryId" name="categoryId">${v.categoryId ? "" : `<option value="" selected disabled>دسته را انتخاب کن</option>`}${options}</select>
@@ -416,6 +438,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
     <input type="hidden" name="productId" value="${escapeHtml(v.productId)}">
     ${v.flash ? `<input type="hidden" name="flash" value="1">` : ""}
     ${v.similar ? `<input type="hidden" name="similar" value="${escapeHtml(v.similar)}">` : ""}
+    ${v.source ? `<input type="hidden" name="source" value="${escapeHtml(v.source)}">` : ""}
     <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
   </div>
 
@@ -423,7 +446,8 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 </form>
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 </div>
-${renderSimilar(state)}
+${state.listing ? "" : renderSimilar(state)}
+${renderFind(state)}
 <div id="rates">${state.rates.map(renderRateStatus).join("")}</div>`;
 }
 
@@ -434,32 +458,72 @@ const VERDICT_CHIP: Record<SimilarOffer["verdict"]["level"], string> = {
   bad: "نمی‌صرفد",
 };
 
+/** «پیدا کردن حراج»: جست‌وجوی برند و دسته در Trendyol، در برگه‌ی تازه. */
+function renderFind(state: Pick<PageState, "find" | "categories">): string {
+  const f = state.find ?? { brand: "", categoryId: "", gender: "" };
+  const cats = state.categories
+    .map((c) => `<option value="${escapeHtml(c.id)}"${c.id === f.categoryId ? " selected" : ""}>${escapeHtml(c.name)}</option>`)
+    .join("");
+  const genders = [["", "فرقی ندارد"], ["kadin", "زنانه"], ["erkek", "مردانه"]]
+    .map(([id, name]) => `<option value="${id}"${id === f.gender ? " selected" : ""}>${name}</option>`)
+    .join("");
+  return `<section class="card find" id="find" aria-labelledby="find-h">
+<h2 id="find-h">پیدا کردن حراج</h2>
+<p class="muted">برند و دسته را بنویس؛ جست‌وجوی Trendyol در برگه‌ی تازه باز می‌شود. آنجا دکمه‌ی افزونه را بزن تا همه‌ی کالاها با قیمت فروش و سود تو، از بهترین، این‌جا بیایند.</p>
+${f.error ? `<p class="error" role="alert">${escapeHtml(f.error)}</p>` : ""}
+<form class="find-form" method="get" action="/find"${state.find ? "" : ` target="_blank"`}>
+  <label>برند<input name="brand" required maxlength="60" value="${escapeHtml(f.brand)}" placeholder="مثلاً Calvin Klein"></label>
+  <label>دسته<select name="categoryId"><option value="">همه</option>${cats}</select></label>
+  <label>برای<select name="gender">${genders}</select></label>
+  <button type="submit">جست‌وجو در Trendyol</button>
+</form>
+</section>`;
+}
+
+const MIN_OFF_CHOICES = [0, 20, 30, 50];
+
+/** برند و عنوان؛ عنوان کارت‌های جست‌وجو خودش با برند شروع می‌شود و نباید دو بار بیاید. */
+function productName(brand: string | undefined, title: string): string {
+  const b = (brand ?? "").trim();
+  if (!b || title.toLocaleLowerCase("tr").startsWith(b.toLocaleLowerCase("tr"))) return title.trim();
+  return `${b} ${title}`.trim();
+}
+
 /**
- * «کالاهای مشابه همین صفحه»: کالاهایی که Trendyol زیر صفحه پیشنهاد داده، با قیمت فروش و سود تو،
- * مرتب از بهترین. هر ردیف به قیمت‌گذاری کامل همان کالا می‌رود.
+ * کالاهای یک صفحه‌ی Trendyol (کالاهای مشابه زیر صفحه‌ی کالا، یا نتیجه‌ی جست‌وجو و حراج)،
+ * با قیمت فروش و سود تو، مرتب از بهترین. فیلترها در خود صفحه کار می‌کنند؛ بدون JavaScript همه دیده می‌شوند.
  */
-function renderSimilar(state: Pick<PageState, "similar" | "categories">): string {
+function renderSimilar(state: Pick<PageState, "similar" | "categories" | "listing">): string {
   const list = state.similar;
   if (!list) return "";
+  const heading = state.listing ? "بهترین حراج‌های این صفحه" : "کالاهای مشابه همین صفحه";
   if (list.length === 0) {
-    return `<section class="card similar" aria-labelledby="similar-h"><h2 id="similar-h">کالاهای مشابه همین صفحه</h2>
-<p class="muted">کالای مشابهی که بشود حسابش کرد در این صفحه نبود. صفحه را تا پایین اسکرول کن تا Trendyol پیشنهادها را بار کند، بعد دوباره دکمه‌ی افزونه را بزن.</p></section>`;
+    const hint = state.listing
+      ? "کالایی که بشود حسابش کرد در این صفحه خوانده نشد. اگر صفحه هنوز بار نشده بود، کمی صبر کن و دوباره دکمه‌ی افزونه را بزن."
+      : "کالای مشابهی که بشود حسابش کرد در این صفحه نبود. صفحه را تا پایین اسکرول کن تا Trendyol پیشنهادها را بار کند، بعد دوباره دکمه‌ی افزونه را بزن.";
+    return `<section class="card similar" aria-labelledby="similar-h"><h2 id="similar-h">${heading}</h2>
+<p class="muted">${hint}</p></section>`;
   }
   const names = new Map(state.categories.map((c) => [c.id, c.name]));
   const worth = list.filter((x) => x.verdict.level === "good").length;
+  const brandKey = (b: string | undefined) => (b ?? "").trim().toLocaleLowerCase("tr");
   const rows = list
     .map((x) => {
-      const full = new URLSearchParams({ link: x.link, sourcePrice: x.sourcePrice, categoryId: x.categoryId, title: [x.brand, x.title].filter(Boolean).join(" ") });
-      if (x.originalPrice) full.set("originalPrice", x.originalPrice);
-      if (x.discounted) full.set("discounted", "on");
-      const name = [x.brand, x.title].filter(Boolean).join(" ");
+      const name = productName(x.brand, x.title);
+      const fields: Record<string, string> = { link: x.link, sourcePrice: x.sourcePrice, categoryId: x.categoryId, title: name };
+      if (x.originalPrice) fields.originalPrice = x.originalPrice;
+      if (x.discounted) fields.discounted = "on";
+      const full = new URLSearchParams(fields);
+      const hidden = Object.entries(fields)
+        .map(([k, val]) => `<input type="hidden" name="${k}" value="${escapeHtml(val)}">`)
+        .join("");
       const facts = [
         `${decimalFormat.format(Number(x.sourcePrice))} لیر`,
         names.get(x.categoryId) ?? x.categoryId,
         x.rating ? `امتیاز ${decimalFormat.format(Number(x.rating))}${x.reviews ? ` از ${tomanFormat.format(x.reviews)} نظر` : ""}` : "",
         x.lowStock ? "موجودی کم" : "",
       ].filter(Boolean);
-      return `<li class="similar-row verdict-${x.verdict.level}">
+      return `<li class="similar-row verdict-${x.verdict.level}" data-brand="${escapeHtml(brandKey(x.brand))}" data-cat="${escapeHtml(x.categoryId)}" data-off="${x.percentOff}" data-level="${x.verdict.level}">
   ${categoryBadge(x.categoryId)}
   <div class="similar-main">
     <a class="similar-name" href="${escapeHtml(x.link)}" target="_blank" rel="noopener noreferrer" dir="auto">${escapeHtml(name || "کالای Trendyol")}</a>
@@ -470,17 +534,82 @@ function renderSimilar(state: Pick<PageState, "similar" | "categories">): string
     <span class="similar-chip">${VERDICT_CHIP[x.verdict.level]}${x.percentOff >= 5 ? `، ${tomanFormat.format(x.percentOff)}٪ آف` : ""}</span>
     <span class="similar-sale">${x.salePrice === null ? "منتظر استعلام کرایه" : `فروش ${tomanFormat.format(x.salePrice)}`}</span>
     ${x.profit === null ? "" : `<span class="similar-profit">سود تو ${tomanFormat.format(x.profit)}</span>`}
-    <a class="similar-open" href="/?${escapeHtml(full.toString())}" target="_blank" rel="noopener">قیمت‌گذاری کامل</a>
+    <span class="similar-actions">
+      <a class="similar-open" href="/?${escapeHtml(full.toString())}" target="_blank" rel="noopener">قیمت‌گذاری کامل</a>
+      <form method="post" action="/products" target="_blank">${hidden}<button class="link-button" type="submit">ذخیره در کالاها</button></form>
+    </span>
   </div>
 </li>`;
     })
     .join("");
   return `<section class="card similar" aria-labelledby="similar-h">
-<h2 id="similar-h">کالاهای مشابه همین صفحه</h2>
-<p class="muted">${tomanFormat.format(list.length)} کالا از پیشنهادهای Trendyol، با قیمت فروش و سود تو حساب شد${worth ? `؛ ${tomanFormat.format(worth)} تا ارزش سفارش و پست حراج دارند` : ""}. بهترین‌ها اول آمده‌اند. تخفیف ۲۰٪ به بالا خودش «تخفیف خورده» حساب شده.</p>
+<h2 id="similar-h">${heading}</h2>
+<p class="muted">${tomanFormat.format(list.length)} کالا ${state.listing ? "از همین صفحه‌ی Trendyol" : "از پیشنهادهای Trendyol"}، با قیمت فروش و سود تو حساب شد${worth ? `؛ ${tomanFormat.format(worth)} تا ارزش سفارش و پست حراج دارند` : ""}. بهترین‌ها اول آمده‌اند. تخفیف ۲۰٪ به بالا خودش «تخفیف خورده» حساب شده.</p>
+${list.length > 1 ? renderSimilarFilters(list, names, state.listing) : ""}
 <ol class="similar-list">${rows}</ol>
+<p class="similar-empty muted" hidden>هیچ کالایی با این شرط‌ها نیست. یکی از شرط‌ها را بردار.</p>
 </section>`;
 }
+
+/** نوار فیلتر فهرست؛ پیش‌فرض برند و دسته از متن جست‌وجوی همان صفحه. */
+function renderSimilarFilters(
+  list: SimilarOffer[],
+  names: Map<string, string>,
+  listing: PageState["listing"],
+): string {
+  const query = (listing?.query ?? "").toLocaleLowerCase("tr");
+  const count = <T,>(keys: T[]) => {
+    const m = new Map<T, number>();
+    for (const k of keys) m.set(k, (m.get(k) ?? 0) + 1);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  };
+  const brands = count(list.filter((x) => x.brand).map((x) => x.brand!.trim()));
+  const brandLabels = new Map<string, string>();
+  for (const [b] of brands) {
+    const key = b.toLocaleLowerCase("tr");
+    if (!brandLabels.has(key)) brandLabels.set(key, b);
+  }
+  // برندی که در متن جست‌وجو آمده؛ آگهی و کالای برندهای دیگر با آن کنار می‌روند.
+  const pickedBrand = [...brandLabels.keys()].filter((k) => query.includes(k)).sort((a, b) => b.length - a.length)[0] ?? "";
+  const cats = count(list.map((x) => x.categoryId));
+  const pickedCat = cats.some(([c]) => c === listing?.categoryId) ? listing!.categoryId! : "";
+  const option = (value: string, label: string, picked: string) =>
+    `<option value="${escapeHtml(value)}"${value === picked ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  return `<div class="similar-filters" role="group" aria-label="فیلتر فهرست">
+  <label>برند<select data-filter="brand">${option("", "همه", pickedBrand)}${[...brandLabels].map(([k, label]) => option(k, label, pickedBrand)).join("")}</select></label>
+  <label>دسته<select data-filter="cat">${option("", "همه", pickedCat)}${cats.map(([c]) => option(c, names.get(c) ?? c, pickedCat)).join("")}</select></label>
+  <label>حداقل آف<select data-filter="off">${MIN_OFF_CHOICES.map((n) => option(String(n), n ? `${tomanFormat.format(n)}٪` : "همه", "0")).join("")}</select></label>
+  <label class="check"><input type="checkbox" data-filter="hide-bad" checked> پنهان کردن «نمی‌صرفد»</label>
+  <output class="similar-count" aria-live="polite"></output>
+</div>`;
+}
+
+// فیلتر فهرست کالاها، در خود صفحه. بدون JavaScript نوار پنهان است و همه‌ی ردیف‌ها دیده می‌شوند.
+const similarFilterScript = `
+(() => {
+  const box = document.querySelector(".similar-filters");
+  if (!box) return;
+  const rows = [...document.querySelectorAll(".similar-row")];
+  const out = box.querySelector(".similar-count");
+  const empty = document.querySelector(".similar-empty");
+  const fa = new Intl.NumberFormat("fa-IR");
+  const get = (name) => box.querySelector('[data-filter="' + name + '"]');
+  function apply() {
+    const brand = get("brand").value, cat = get("cat").value, off = Number(get("off").value), hideBad = get("hide-bad").checked;
+    let shown = 0;
+    for (const r of rows) {
+      const ok = (!brand || r.dataset.brand === brand) && (!cat || r.dataset.cat === cat)
+        && Number(r.dataset.off) >= off && !(hideBad && r.dataset.level === "bad");
+      r.hidden = !ok;
+      if (ok) shown++;
+    }
+    out.textContent = fa.format(shown) + " کالا از " + fa.format(rows.length) + " با شرط‌های تو";
+    empty.hidden = shown > 0;
+  }
+  box.addEventListener("change", apply);
+  apply();
+})();
+`;
 
 /** نتیجه‌ی قیمت‌گذاری (یا خطا)؛ در حالت سریع جداگانه هم فرستاده می‌شود. */
 export function renderResults(state: Pick<PageState, "routes" | "error" | "settings">): string {

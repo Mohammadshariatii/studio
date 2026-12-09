@@ -4,12 +4,38 @@
 // اگر استودیو را با PORT دیگری روشن می‌کنی، این آدرس را هم عوض کن.
 const STUDIO = "http://localhost:4173/";
 const fa = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
+// هم‌اندازه‌ی MAX_SIMILAR در استودیو.
+const MAX_CARDS = 150;
+const isProductPage = (url) => /-p-\d+/.test(new URL(url).pathname);
 
 chrome.action.onClicked.addListener(async (tab) => {
   const params = new URLSearchParams({ link: tab.url ?? "" });
   let note;
   if (!/^https:\/\/(www\.)?trendyol\.com\//.test(tab.url ?? "")) {
     note = "این صفحه Trendyol نیست؛ قیمت را دستی وارد کن.";
+  } else if (!isProductPage(tab.url)) {
+    // صفحه‌ی جست‌وجو، حراج یا فهرست برند: همه‌ی کارت‌ها خوانده و در استودیو مرتب می‌شوند.
+    params.delete("link");
+    params.set("source", tab.url);
+    await chrome.action.setBadgeText({ tabId: tab.id, text: "…" });
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["trendyol-read.js"] });
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [MAX_CARDS],
+        func: readListing,
+      });
+      const cards = result ?? [];
+      params.set("similar", JSON.stringify(cards.map(shorten)));
+      note = cards.length
+        ? `از Trendyol: ${fa.format(cards.length)} کالا از این صفحه خوانده و حساب شد. قیمت‌ها قیمت کارت‌اند؛ پیش از سفارش در صفحه‌ی خود کالا چک کن.`
+        : "در این صفحه کارت کالایی خوانده نشد. صبر کن صفحه کامل بار شود و دوباره دکمه را بزن؛ اگر تکرار شد، صفحه را با Cmd+S ذخیره کن.";
+    } catch (e) {
+      console.error(e);
+      note = "خواندن این صفحه نشد. صبر کن صفحه کامل بار شود و دوباره دکمه را بزن؛ اگر تکرار شد، صفحه را با Cmd+S ذخیره کن.";
+    } finally {
+      await chrome.action.setBadgeText({ tabId: tab.id, text: "" });
+    }
   } else {
     try {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["trendyol-read.js"] });
@@ -28,7 +54,7 @@ chrome.action.onClicked.addListener(async (tab) => {
       }
       if (result.flash) params.set("flash", "1");
       // کالاهای مشابه زیر همین صفحه؛ استودیو آن‌ها را حساب و مرتب می‌کند.
-      if (result.similar?.length) params.set("similar", JSON.stringify(result.similar.slice(0, 30)));
+      if (result.similar?.length) params.set("similar", JSON.stringify(result.similar.slice(0, MAX_CARDS).map(shorten)));
       const name = [result.brand, result.title].filter(Boolean).join(" ");
       if (name) params.set("title", name);
       note = describe(result);
@@ -40,6 +66,40 @@ chrome.action.onClicked.addListener(async (tab) => {
   params.set("note", note);
   await chrome.tabs.create({ url: `${STUDIO}?${params}`, index: tab.index + 1 });
 });
+
+/**
+ * در خود صفحه اجرا می‌شود: صفحه را پایین می‌برد تا Trendyol کالاهای بیشتری بار کند
+ * (حداکثر حدود ۱۰ ثانیه، یا وقتی دو بار پشت هم کارت تازه‌ای نیامد)، بعد به بالای صفحه برمی‌گردد.
+ * کارت‌ها در هر مرحله جمع می‌شوند، چون ممکن است Trendyol کارت‌های بالا را از صفحه بردارد.
+ */
+async function readListing(max) {
+  const read = () => globalThis.StudioTrendyol.readProductCards(document.documentElement.outerHTML, "");
+  const all = new Map();
+  const collect = () => {
+    for (const c of read()) if (!all.has(c.link)) all.set(c.link, c);
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const startY = window.scrollY;
+  const start = Date.now();
+  collect();
+  let still = 0;
+  while (Date.now() - start < 10000 && still < 2 && all.size < max) {
+    const before = all.size;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await wait(900);
+    collect();
+    still = all.size > before ? 0 : still + 1;
+  }
+  window.scrollTo(0, startY);
+  return [...all.values()].slice(0, max);
+}
+
+/** کارت کوتاه‌تر برای آدرس: لینک بدون دامنه و عنوان کوتاه. */
+function shorten(card) {
+  const c = { ...card, link: card.link.replace(/^https:\/\/www\.trendyol\.com/, "") };
+  if (c.title && c.title.length > 90) c.title = c.title.slice(0, 90);
+  return c;
+}
 
 function describe(r) {
   const parts = [];
