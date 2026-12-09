@@ -6,7 +6,10 @@ import { fileURLToPath } from "node:url";
 import { createStudio, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
-import { renderPage, renderResults, type FormValues, type PageState } from "./page.ts";
+import { networkInterfaces } from "node:os";
+import QRCode from "qrcode";
+import { renderPage, renderResults, type FormValues, type PageState, type PhoneAccessView } from "./page.ts";
+import { createAuth, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const dataDir = process.env.STUDIO_DATA_DIR ?? join(root, "data");
@@ -17,14 +20,17 @@ const studio = createStudio({
   clock: () => new Date(),
 });
 
+const auth = createAuth(join(dataDir, "studio.sqlite"));
+
 const fontsDir = join(
   dirname(createRequire(import.meta.url).resolve("vazirmatn/package.json")),
   "fonts/webfonts",
 );
 const FONTS = new Set(["Vazirmatn-Regular.woff2", "Vazirmatn-Bold.woff2"]);
 
-// ticket ۱۰ سرور را با رمز روی شبکه‌ی خانه باز می‌کند؛ تا آن موقع فقط روی خود مک.
-const HOST = "127.0.0.1";
+// روی همه‌ی کارت‌های شبکه گوش می‌دهد، ولی هر درخواستی که از شبکه‌ی خانه نیست رد می‌شود.
+// خود مک بی‌رمز است؛ گوشی و هر دستگاه دیگر شبکه‌ی خانه رمز می‌خواهد (ticket ۱۰).
+const HOST = "::";
 const PORT = Number(process.env.PORT ?? 4173);
 
 const emptyValues: FormValues = {
@@ -42,12 +48,52 @@ const emptyValues: FormValues = {
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
+    const addr = req.socket.remoteAddress;
+    if (!isLocalNetwork(addr)) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("فقط از شبکه‌ی خانه");
+      return;
+    }
 
     if (req.method === "GET" && url.pathname.startsWith("/fonts/")) {
       const name = url.pathname.slice("/fonts/".length);
       if (!FONTS.has(name)) return notFound(res);
       res.writeHead(200, { "content-type": "font/woff2", "cache-control": "max-age=31536000" });
       return res.end(readFileSync(join(fontsDir, name)));
+    }
+
+    if (!isLoopback(addr)) {
+      if (req.method === "POST" && url.pathname === "/login") {
+        const form = new URLSearchParams(await readBody(req));
+        const r = auth.login(form.get("password") ?? "", addr!, Date.now());
+        if (r.ok) {
+          res.writeHead(303, {
+            location: "/",
+            "set-cookie": `${SESSION_COOKIE}=${r.cookie}; Max-Age=${SESSION_DAYS * 24 * 60 * 60}; Path=/; HttpOnly; SameSite=Strict`,
+          }).end();
+          return;
+        }
+        const messages = {
+          "no-password": "هنوز رمزی گذاشته نشده.",
+          wrong: "رمز درست نیست.",
+          "too-many": "چند بار رمز غلط زده شد؛ ۱۵ دقیقه دیگر دوباره امتحان کن.",
+        } as const;
+        return sendLogin(res, messages[r.reason]);
+      }
+      if (!auth.checkSession(readCookie(req, SESSION_COOKIE), Date.now())) return sendLogin(res);
+      // رمز را فقط روی خود مک می‌شود گذاشت یا عوض کرد.
+      if (url.pathname === "/password") return notFound(res);
+    }
+
+    if (req.method === "POST" && url.pathname === "/password") {
+      const form = new URLSearchParams(await readBody(req));
+      try {
+        auth.setPassword(form.get("password") ?? "");
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, await settingsState({ ok: false, text: e.message }));
+      }
+      res.writeHead(303, { location: "/settings?phone=1#phone" }).end();
+      return;
     }
 
     if (req.method === "POST" && url.pathname === "/rate") {
@@ -84,8 +130,7 @@ createServer(async (req, res) => {
       } catch (e) {
         if (!(e instanceof UserError)) throw e;
         return sendPage(res, {
-          ...baseState(),
-          page: "settings",
+          ...(await settingsState()),
           settingsMessage: { ok: false, text: e.message },
         });
       }
@@ -101,7 +146,9 @@ createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/settings") {
-      const state: PageState = { ...baseState(), page: "settings" };
+      const state = await settingsState(
+        url.searchParams.get("phone") ? { ok: true, text: "✓ رمز ثبت شد." } : undefined,
+      );
       if (url.searchParams.get("saved")) state.settingsMessage = { ok: true, text: "✓ ثبت شد." };
       return sendPage(res, state);
     }
@@ -180,6 +227,45 @@ function baseState(): PageState {
       .map((s) => ({ ...s, history: studio.routeRateHistory(s.routeId) })),
     values: { ...emptyValues },
   };
+}
+
+/** صفحه‌ی تنظیمات با بخش «دسترسی از گوشی». */
+async function settingsState(phoneMessage?: PhoneAccessView["message"]): Promise<PageState> {
+  const url = lanUrl();
+  const phone: PhoneAccessView = {
+    passwordSet: auth.isPasswordSet(),
+    ...(url ? { url, qrSvg: await QRCode.toString(url, { type: "svg", margin: 1 }) } : {}),
+    ...(phoneMessage ? { message: phoneMessage } : {}),
+  };
+  return { ...baseState(), page: "settings", phone };
+}
+
+/** آدرس مک روی وای‌فای خانه، مثل http://192.168.1.5:4173 */
+function lanUrl(): string | undefined {
+  const all = Object.entries(networkInterfaces());
+  // اول en0 (وای‌فای مک)، بعد بقیه.
+  all.sort(([a], [b]) => Number(b === "en0") - Number(a === "en0"));
+  for (const [, list] of all) {
+    const v4 = list?.find((i) => i.family === "IPv4" && !i.internal && isLocalNetwork(i.address));
+    if (v4) return `http://${v4.address}:${PORT}`;
+  }
+  return undefined;
+}
+
+function readCookie(req: import("node:http").IncomingMessage, name: string): string | undefined {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return undefined;
+}
+
+function sendLogin(res: import("node:http").ServerResponse, message?: string) {
+  sendPage(res, {
+    ...baseState(),
+    page: "login",
+    login: { noPassword: !auth.isPasswordSet(), ...(message ? { message } : {}) },
+  });
 }
 
 function sendPage(res: import("node:http").ServerResponse, state: PageState) {

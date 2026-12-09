@@ -37,7 +37,11 @@ export interface RateStatusView extends RouteRateStatus {
 
 export interface PageState {
   /** صفحه‌ی اصلی فقط قیمت‌گذاری است؛ تنظیمات صفحه‌ی جداست. */
-  page?: "main" | "settings";
+  page?: "main" | "settings" | "login";
+  /** بخش «دسترسی از گوشی» در تنظیمات (فقط روی خود مک). */
+  phone?: PhoneAccessView;
+  /** صفحه‌ی ورود گوشی. */
+  login?: { noPassword: boolean; message?: string };
   categories: Category[];
   settings: PricingSettings;
   settingsMessage?: { ok: boolean; text: string };
@@ -48,6 +52,15 @@ export interface PageState {
   note?: string;
   routes?: RoutePricing[];
   error?: string;
+}
+
+export interface PhoneAccessView {
+  passwordSet: boolean;
+  /** آدرس استودیو روی وای‌فای خانه؛ اگر مک به شبکه‌ای وصل نیست، نیست. */
+  url?: string;
+  /** QR کد همان آدرس، SVG ساخته‌شده در سرور. */
+  qrSvg?: string;
+  message?: { ok: boolean; text: string };
 }
 
 export function renderPage(state: PageState): string {
@@ -130,16 +143,20 @@ button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; fo
 .rate-form button { width: auto; margin: 0; padding: 10px 18px; }
 details { margin-top: 8px; font-size: .9rem; color: var(--muted); }
 summary { cursor: pointer; }
+.qr { width: 200px; margin: 12px auto 4px; padding: 10px; background: #fff; border-radius: 8px; }
+.qr svg { display: block; width: 100%; height: auto; }
+.addr { text-align: center; font-weight: 700; font-size: 1.1rem; margin: 4px 0 12px; }
 </style>
 </head>
 <body>
 <main>
-<header class="top"><h1>${state.page === "settings" ? "تنظیمات" : "قیمت‌گذاری"}</h1>${
+${state.page === "login" ? `<header class="top"><h1>استودیو</h1></header>
+${renderLogin(state)}` : `<header class="top"><h1>${state.page === "settings" ? "تنظیمات" : "قیمت‌گذاری"}</h1>${
     state.page === "settings" ? `<a href="/">← برگشت</a>` : `<a href="/settings">تنظیمات</a>`
   }</header>
-${state.page === "settings" ? renderSettings(state) : renderMain(state, options)}
+${state.page === "settings" ? renderSettings(state) + renderPhoneAccess(state.phone) : renderMain(state, options)}`}
 </main>
-${state.page === "settings" ? "" : `<script>${quickModeScript}</script>`}
+${state.page === "settings" || state.page === "login" ? "" : `<script>${quickModeScript}</script>`}
 </body>
 </html>`;
 }
@@ -312,6 +329,45 @@ function renderSettings(state: PageState): string {
     <p class="note">اگر برای دسته‌ای درصد یا مبلغ بنویسی، آن دسته از پله‌ها پیروی نمی‌کند. کف سود و سود تخفیف روی آن هم هست.</p>
     ${categoryRows}
   </details>
+</section>`;
+}
+
+/** دسترسی از گوشی: رمز، آدرس و QR کد. */
+function renderPhoneAccess(p: PhoneAccessView | undefined): string {
+  if (!p) return "";
+  const where = !p.passwordSet
+    ? `<p>برای باز کردن استودیو روی گوشی، اول یک رمز بگذار. روی خود مک رمز لازم نیست.</p>`
+    : p.url
+      ? `<p>گوشی باید به همین وای‌فای وصل باشد. QR را با دوربین گوشی بگیر یا آدرس را در مرورگر گوشی بزن:</p>
+  <div class="qr">${p.qrSvg ?? ""}</div>
+  <p class="addr" dir="ltr">${escapeHtml(p.url)}</p>`
+      : `<p class="error">مک الان به وای‌فایی وصل نیست؛ آدرس گوشی پیدا نشد.</p>`;
+  return `<section class="card" id="phone">
+  <h2>دسترسی از گوشی</h2>
+  ${p.message ? `<p class="${p.message.ok ? "ok" : "error"}">${escapeHtml(p.message.text)}</p>` : ""}
+  ${where}
+  <form method="post" action="/password" style="padding:0;border:0;background:none;margin:0">
+    <label for="password">${p.passwordSet ? "رمز تازه" : "رمز گوشی"}</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="6" required>
+    <div class="hint">دست‌کم ۶ حرف.${p.passwordSet ? " عوض کردن رمز، همه‌ی گوشی‌های واردشده را بیرون می‌کند." : ""}</div>
+    <button type="submit">${p.passwordSet ? "عوض کردن رمز" : "ثبت رمز"}</button>
+  </form>
+</section>`;
+}
+
+/** صفحه‌ی ورود گوشی. */
+function renderLogin(state: PageState): string {
+  const l = state.login ?? { noPassword: false };
+  return `<section class="card">
+  <h2>ورود</h2>
+  ${l.message ? `<p class="error">${escapeHtml(l.message)}</p>` : ""}
+  ${l.noPassword
+    ? `<p>هنوز رمزی گذاشته نشده. روی مک، در «تنظیمات»، بخش «دسترسی از گوشی» یک رمز بگذار.</p>`
+    : `<form method="post" action="/login" style="padding:0;border:0;background:none;margin:0">
+    <label for="password">رمز</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <button type="submit">ورود</button>
+  </form>`}
 </section>`;
 }
 
