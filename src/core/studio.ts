@@ -73,6 +73,8 @@ export interface RoutePricing {
   routeRate: Pick<RouteRate, "toman" | "date">;
   /** قیمت مبدأ × نرخ روش، رو به پایین به تومان. فقط برای نمایش ریز قیمت. */
   goodsToman: number;
+  /** قیمت خط‌خورده‌ی مبدأ × نرخ روش (بدون کرایه)؛ وقتی قیمت قبل نیست یا بالاتر نیست، null. */
+  originalGoodsToman: number | null;
   /** کرایه، رو به پایین به تومان؛ برای دسته‌ی استعلامی null. */
   shippingFee: number | null;
   /**
@@ -334,6 +336,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             routeName: route.name,
             routeRate: { toman: rate.toman, date: rate.date },
             goodsToman: toWholeToman(goodsMilli),
+            originalGoodsToman: originalKurus > kurus ? toWholeToman(originalKurus * rate.toman * 10) : null,
             warnings,
           };
           if (tariff.kind === "quote" && tariff.estimateTomanPerKg === undefined) {

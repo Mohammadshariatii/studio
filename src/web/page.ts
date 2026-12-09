@@ -266,18 +266,21 @@ summary { cursor: pointer; font-weight: 600; }
 /* نتیجه: قیمت فروش روی اتیکت زعفرانی */
 .route-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .route-head h2 { margin: 0; }
-.price-tag { position: relative; display: inline-flex; flex-direction: column; margin: 14px 0 12px; padding: 12px 22px 12px 48px;
-  background: var(--saffron); color: #2b1a00; clip-path: polygon(0 50%, 26px 0, 100% 0, 100% 100%, 26px 100%); border-radius: 0 10px 10px 0; }
-.price-tag::before { content: ""; position: absolute; left: 18px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--surface); }
-.price-tag small { font-size: .85rem; font-weight: 600; opacity: .8; }
-.price-tag strong { font-size: clamp(1.9rem, 5vw, 2.5rem); font-weight: 900; line-height: 1.15; letter-spacing: -.01em; }
-.price-tag strong span { font-size: .45em; font-weight: 700; margin-right: 4px; }
-.goods { margin: -4px 0 0; font-size: .9rem; color: var(--muted); }
-.goods b { color: var(--text); }
-.price-tag .was { font-size: 1rem; line-height: 1.3; }
-.price-tag .was s { opacity: .65; text-decoration-thickness: 2px; }
-.price-tag .was b { margin-right: 6px; padding: 0 8px; border-radius: 999px; background: var(--ink); color: var(--saffron); font-size: .8rem; }
-.price-tag.waiting { background: var(--line); color: var(--muted); }
+.ladder { margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.step { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.step:last-child { border-bottom: 0; }
+.step dt { color: var(--muted); font-size: .92rem; }
+.step dd { margin: 0; font-weight: 700; white-space: nowrap; }
+.step em { font-style: normal; font-size: .75rem; font-weight: 700; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.step.was dd { color: var(--muted); font-weight: 400; }
+.step.was s { text-decoration-thickness: 1.5px; }
+/* قیمت فروش: نوار زعفرانی با لبه‌ی اتیکت، نه یک قاب بزرگ. */
+.step.sale { position: relative; background: var(--saffron); padding-left: 30px; clip-path: polygon(0 50%, 16px 0, 100% 0, 100% 100%, 16px 100%); }
+.step.sale::before { content: ""; position: absolute; left: 12px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--surface); }
+.step.sale dt { color: #3b2700; font-weight: 700; }
+.step.sale dd { color: #1f1400; font-size: 1.35rem; font-weight: 900; }
+.step.sale.waiting { background: var(--line); }
+.step.sale.waiting dd { font-size: 1rem; color: var(--bad); }
 .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
 .stat { flex: 1 1 140px; padding: 8px 12px; border-radius: 10px; background: var(--canvas); }
 .stat span { display: block; font-size: .8rem; color: var(--muted); }
@@ -666,21 +669,28 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   }
   if (sale?.roundingGain) rows.push(["رُند کردن", `+${money(sale.roundingGain)}`]);
 
-  const hero = !sale
-    ? `<div class="price-tag waiting"><small>قیمت فروش</small><strong>منتظر استعلام کرایه</strong></div>`
-    : `<div class="price-tag"><small>قیمت فروش${r.shippingEstimated ? " (تخمینی)" : ""}</small>${
-      r.beforeDiscount
-        ? `<span class="was"><s>${tomanFormat.format(r.beforeDiscount.price)}</s> <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></span>`
-        : ""
-    }<strong>${tomanFormat.format(sale.salePrice)}<span>تومان</span></strong></div>
-  <div class="stats">
+  // چینش از بالا به پایین: قیمت کالا بی‌تخفیف، با تخفیف، قیمت فروش، بعد تمام‌شده و سود.
+  const goodsOff =
+    r.originalGoodsToman !== null ? Math.floor((1 - r.goodsToman / r.originalGoodsToman) * 100) : 0;
+  const ladder = `<dl class="ladder">
+    ${r.originalGoodsToman !== null ? `<div class="step was"><dt>قیمت کالا بدون تخفیف</dt><dd><s>${money(r.originalGoodsToman)}</s></dd></div>` : ""}
+    <div class="step"><dt>${r.originalGoodsToman !== null ? "قیمت کالا با تخفیف" : "قیمت کالا"}${goodsOff > 0 ? ` <em>${tomanFormat.format(goodsOff)}٪ تخفیف</em>` : ""}</dt><dd>${money(r.goodsToman)}</dd></div>
+    ${
+      sale
+        ? `<div class="step sale"><dt>قیمت فروش تو${r.shippingEstimated ? " (تخمینی)" : ""}</dt><dd>${money(sale.salePrice)}</dd></div>`
+        : `<div class="step sale waiting"><dt>قیمت فروش تو</dt><dd>منتظر استعلام کرایه</dd></div>`
+    }
+  </dl>`;
+  const stats = sale
+    ? `<div class="stats">
     <p class="stat"><span>برایت تمام می‌شود</span><b>${money(sale.landedCost)}</b></p>
     <p class="stat profit"><span>سود تو</span><b>${money(sale.profit)}</b></p>
   </div>
-  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`;
+  ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : ""}`
+    : "";
+  const hero = ladder + stats;
   return `<section class="card route">
   <h2>${escapeHtml(r.routeName)}</h2>
-  <p class="goods">مبلغ کالا <b>${money(r.goodsToman)}</b></p>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
   ${hero}
   <details><summary>ریز قیمت</summary>

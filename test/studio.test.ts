@@ -344,6 +344,14 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(intermediary(studio().priceProduct({ ...shoes, originalPrice: "1989.06" })).beforeDiscount).toBeNull();
     });
 
+    it("مبلغ کالا بدون تخفیف هم جدا نشان داده می‌شود (قیمت خط‌خورده × نرخ، بدون کرایه)", () => {
+      const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };
+      const r = intermediary(studio().priceProduct({ ...shoes, originalPrice: "4000" }));
+      expect(r.goodsToman).toBe(12_908_999); // ۱٬۹۸۹٫۰۶ × ۶٬۴۹۰ = ۱۲٬۹۰۸٬۹۹۹٫۴
+      expect(r.originalGoodsToman).toBe(25_960_000); // ۴٬۰۰۰ × ۶٬۴۹۰
+      expect(intermediary(studio().priceProduct(shoes)).originalGoodsToman).toBeNull();
+    });
+
     it("سود بیشتر از نصف قیمت تمام‌شده هشدار «احتمالاً گران‌تر از رقبا» می‌دهد", () => {
       const kinds = (input: Parameters<ReturnType<typeof studio>["priceProduct"]>[0]) =>
         intermediary(studio().priceProduct(input)).warnings.map((w) => w.kind);
