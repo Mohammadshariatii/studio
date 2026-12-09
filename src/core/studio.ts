@@ -176,6 +176,11 @@ const LIQUID_CATEGORIES = new Set(["perfume", "cologne"]);
 const MILLI = 1000;
 const toWholeToman = (milli: number) => Math.floor(milli / MILLI);
 
+/** سقف درصدهای تنظیمات (به صدم درصد): ۲۰۰٪. */
+const MAX_PERCENT_BP = 20_000;
+
+const sortKeys = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+
 /** آف کمتر از این در پست ارزش گفتن ندارد. */
 const MIN_POST_PERCENT_OFF = 5;
 
@@ -190,21 +195,23 @@ export function createStudio({ store, clock }: StudioDeps) {
       if (input.saleRounding !== undefined && !isSaleRounding(input.saleRounding)) {
         throw new UserError(`الگوی رُند کردن ناشناخته: ${input.saleRounding}`);
       }
+      const percentBp = (raw: string | undefined, fallback: number, label: string) => {
+        if (blank(raw)) return fallback;
+        const bp = toMinorUnits(raw, 2);
+        if (bp > MAX_PERCENT_BP) throw new UserError(`${label} نمی‌تواند بیش از ۲۰۰٪ باشد.`);
+        return bp;
+      };
       store.saveSettings({
         fixedSideCostToman: blank(input.fixedSideCostToman)
           ? current.fixedSideCostToman
           : toMinorUnits(input.fixedSideCostToman, 0),
-        riskReserveBp: blank(input.riskReservePercent)
-          ? current.riskReserveBp
-          : toMinorUnits(input.riskReservePercent, 2),
+        riskReserveBp: percentBp(input.riskReservePercent, current.riskReserveBp, "ذخیره‌ی ریسک"),
         saleRounding: isSaleRounding(input.saleRounding) ? input.saleRounding : current.saleRounding,
         marginTiers: input.marginTiers ? parseTiers(input.marginTiers) : current.marginTiers,
         minProfitToman: blank(input.minProfitToman)
           ? current.minProfitToman
           : toMinorUnits(input.minProfitToman, 0),
-        discountExtraBp: blank(input.discountExtraPercent)
-          ? current.discountExtraBp
-          : toMinorUnits(input.discountExtraPercent, 2),
+        discountExtraBp: percentBp(input.discountExtraPercent, current.discountExtraBp, "سود اضافه‌ی تخفیف"),
       });
     },
 
@@ -253,10 +260,18 @@ export function createStudio({ store, clock }: StudioDeps) {
       return store.insertProduct(this.snapshotProduct(p));
     },
 
-    /** ویرایش با حساب دوباره به نرخ امروز؛ شناسه همان می‌ماند. */
+    /**
+     * ویرایش کالا؛ شناسه همان می‌ماند. اگر ورودی‌های قیمت عوض شده، با نرخ امروز دوباره حساب می‌شود.
+     * اگر فقط اسم، لینک یا یادداشت عوض شده، تاریخ و قیمت ذخیره‌شده (قیمتی که به مشتری گفته شده) می‌ماند.
+     */
     updateProduct(id: number, p: ProductInput) {
-      if (!store.getProduct(id)) throw new UserError("این کالا پیدا نشد.");
-      store.replaceProduct({ ...this.snapshotProduct(p), id });
+      const old = store.getProduct(id);
+      if (!old) throw new UserError("این کالا پیدا نشد.");
+      const fresh = this.snapshotProduct(p);
+      const samePricing = JSON.stringify(sortKeys(fresh.input)) === JSON.stringify(sortKeys(old.input));
+      store.replaceProduct(
+        samePricing ? { ...fresh, id, savedAt: old.savedAt, saved: old.saved } : { ...fresh, id },
+      );
     },
 
     deleteProduct: (id: number) => store.deleteProduct(id),
@@ -277,6 +292,8 @@ export function createStudio({ store, clock }: StudioDeps) {
     },
 
     snapshotProduct(p: ProductInput): Omit<StoredProduct, "id"> {
+      const link = p.link.trim();
+      if (link && !/^https?:\/\//i.test(link)) throw new UserError("لینک کالا باید با http یا https شروع شود.");
       const routes = this.priceProduct(p.input).routes;
       const input = Object.fromEntries(
         Object.entries(p.input).filter(([, v]) => v !== undefined && v !== ""),
@@ -285,7 +302,7 @@ export function createStudio({ store, clock }: StudioDeps) {
         savedAt: clock().toISOString(),
         categoryId: p.input.categoryId,
         title: p.title.trim(),
-        link: p.link.trim(),
+        link,
         note: p.note.trim(),
         input,
         saved: routes.map(toSavedRoutePrice),
@@ -305,6 +322,7 @@ export function createStudio({ store, clock }: StudioDeps) {
     priceProduct(input: PriceInput) {
       const today = tehranDate(clock());
       const kurus = toMinorUnits(input.sourcePrice, 2);
+      if (kurus <= 0) throw new UserError("قیمت باید بیشتر از صفر باشد.");
       const originalKurus = blank(input.originalPrice) ? 0 : toMinorUnits(input.originalPrice, 2);
       const category = store.listCategories().find((c) => c.id === input.categoryId);
       if (!category) throw new UserError(`دسته‌ی ناشناخته: ${input.categoryId}`);
@@ -316,6 +334,12 @@ export function createStudio({ store, clock }: StudioDeps) {
         : category.margin
           ? { source: "category", margin: category.margin }
           : { source: "tier" };
+      if (!blank(input.weightKg) && toMinorUnits(input.weightKg, 3) <= 0) {
+        throw new UserError("وزن باید بیشتر از صفر باشد؛ اگر نمی‌دانی، خالی بگذار.");
+      }
+      if (!blank(input.volumeMl) && toMinorUnits(input.volumeMl, 1) <= 0) {
+        throw new UserError("حجم باید بیشتر از صفر باشد؛ اگر نمی‌دانی، خالی بگذار.");
+      }
       const weightGrams = !blank(input.weightKg)
         ? toMinorUnits(input.weightKg, 3)
         : !blank(input.volumeMl) && LIQUID_CATEGORIES.has(category.id)

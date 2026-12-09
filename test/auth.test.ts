@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAuth, isLoopback, isLocalNetwork, SESSION_DAYS } from "../src/web/auth.ts";
+import { createAuth, isAllowedRequest, isLoopback, isLocalNetwork, SESSION_DAYS } from "../src/web/auth.ts";
 import { UserError } from "../src/core/errors.ts";
 
 const day = 24 * 60 * 60 * 1000;
@@ -84,5 +84,40 @@ describe("فقط شبکه‌ی خانه", () => {
   ])("%s ← خود مک: %s، شبکه‌ی خانه: %s", (addr, loop, local) => {
     expect(isLoopback(addr)).toBe(loop);
     expect(isLocalNetwork(addr)).toBe(local);
+  });
+});
+
+describe("فقط صفحه‌های خود استودیو می‌توانند به آن فرمان بدهند", () => {
+  const get = (host: string) => ({ method: "GET", host });
+  it.each([
+    ["localhost:4173", true],
+    ["127.0.0.1:4173", true],
+    ["[::1]:4173", true],
+    ["192.168.1.57:4173", true],
+    ["Niushas-MacBook.local:4173", true],
+    ["evil.example:4173", false], // DNS rebinding: اسم بیگانه که به 127.0.0.1 اشاره می‌کند
+    ["8.8.8.8:4173", false],
+    ["", false],
+  ])("میزبان %s ← %s", (host, ok) => {
+    expect(isAllowedRequest(get(host))).toBe(ok);
+  });
+
+  it("فرم از سایت دیگر رد می‌شود؛ از خود استودیو پذیرفته می‌شود", () => {
+    const post = { method: "POST", host: "localhost:4173" };
+    expect(isAllowedRequest({ ...post, origin: "http://localhost:4173" })).toBe(true);
+    expect(isAllowedRequest(post)).toBe(true); // بی Origin (مثلاً curl یا مرورگر قدیمی)
+    expect(isAllowedRequest({ ...post, origin: "http://evil.example" })).toBe(false);
+    expect(isAllowedRequest({ ...post, origin: "null" })).toBe(false);
+    expect(isAllowedRequest({ ...post, referer: "https://evil.example/x" })).toBe(false);
+    expect(isAllowedRequest({ ...post, referer: "http://localhost:4173/products" })).toBe(true);
+    expect(isAllowedRequest({ ...post, secFetchSite: "cross-site" })).toBe(false);
+  });
+
+  it("بعد از ۲۰ رمز غلط در یک ساعت، از هر دستگاهی تا یک ساعت ورود بسته است", () => {
+    const auth = createAuth(":memory:");
+    auth.setPassword("رمز-درست");
+    for (let i = 0; i < 20; i++) auth.login("غلط", `fd00::${i}`, now + i * 1000);
+    expect(auth.login("رمز-درست", "192.168.1.99", now + 60_000)).toEqual({ ok: false, reason: "too-many" });
+    expect(auth.login("رمز-درست", "192.168.1.99", now + 61 * 60_000).ok).toBe(true);
   });
 });

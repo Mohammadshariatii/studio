@@ -17,6 +17,8 @@
   }
 
   const asText = (n) => String(Math.round(n * 1000) / 1000);
+  /** قیمت با دو رقم اعشار (کوروش)؛ استودیو بیشتر از این را نمی‌پذیرد. */
+  const priceText = (n) => String(Math.round(n * 100) / 100);
   /** حروف کوچک، با i و ı یکی؛ تا «T-SHIRT» و «AYAKKABI» هم جور شوند. */
   const lower = (s) => s.replace(/İ/g, "i").toLowerCase().replace(/ı/g, "i");
 
@@ -92,12 +94,13 @@
   // ترتیب مهم است: اولین قاعده‌ای که جور شود، دسته است. متن پیش از مقایسه fold می‌شود.
   // کالاهایی که دسته‌ی خودشان را ندارند به دسته‌ای می‌روند که وزن معمولش نزدیک‌تر است
   // (مثلاً پیراهن (Gömlek) و دامن ← بافت ۰٫۵ کیلو؛ بلوز و شلوارک ← تیشرت ۰٫۲ کیلو).
+  const PUFFER = /sisme|puffer|kaban|palto|parka|trenckot|\bkase\b/;
   const CATEGORY_RULES = [
     [/deodorant|kordon/, (t) => (/deodorant/.test(t) ? "cosmetics" : "accessory")],
     [/parfum|\bedp\b|\bedt\b|kolonya|eau de/, (t, all) => (/erkek/.test(all) ? "cologne" : "perfume")],
     [/\bsaat/, "watch"],
     [/makyaj|\bruj\b|maskara|fondoten|cilt bakim|sac bakim|kozmetik|\boje\b|nemlendirici|serum|sampuan|allik|kapatici|body mist/, "cosmetics"],
-    [/sisme|puffer|kaban|palto|parka|trenckot|\bkase\b/, "puffer"],
+    [PUFFER, "puffer"],
     [/\bmont\b|ceket|yagmurluk|ruzgarlik|blazer|yelek/, "jacket"],
     [/\bbot(u|lar)?\b|cizme|postal|bootie/, "boots"],
     [/ayakkabi|sneaker|loafer|babet|terlik|sandalet|espadril|makosen|stiletto/, "shoes"],
@@ -116,12 +119,18 @@
     // اسم برند (مثل «U.S. Polo») نباید دسته را عوض کند.
     const name = brand && title ? title.split(brand).join(" ") : (title ?? "");
     const all = fold([path.join(" / "), name].join(" "));
+    // فقط عنوان و ظاهر کالا؛ مسیر هر کاپشنی «Kaban & Mont» دارد و نباید همه را پفی کند.
+    const looks = fold(`${name} ${silhouette ?? ""}`);
     const last = path.length ? `${path[path.length - 1]} ${silhouette ?? ""}` : "";
     for (const source of [last, name, path.join(" / ")]) {
       const t = fold(source).trim();
       if (!t) continue;
       for (const [re, id] of CATEGORY_RULES) {
-        if (re.test(t)) return typeof id === "function" ? id(t, all) : id;
+        if (!re.test(t)) continue;
+        const found = typeof id === "function" ? id(t, all) : id;
+        // مسیر واقعی هر کاپشنی «Mont» است؛ اگر عنوان یا ظاهر کالا «Şişme» دارد، پفی است.
+        if (found === "jacket" && PUFFER.test(looks)) return "puffer";
+        return found;
       }
     }
     return undefined;
@@ -131,7 +140,9 @@
   function weightKg(raw) {
     const m = /(\d+(?:[.,]\d+)?)\s*(kg|kilogram|gr|g|gram)\b/i.exec(raw);
     if (!m) return undefined;
-    const n = Number(m[1].replace(",", "."));
+    // نوشتار ترکی: «1.200 gr» یعنی هزار و دویست گرم (نقطه جداکننده‌ی هزارگان است)؛ «1,2 kg» یعنی ۱٫۲ کیلو.
+    const grams = !/^k/i.test(m[2]);
+    const n = grams && /^\d{1,3}\.\d{3}$/.test(m[1]) ? Number(m[1].replace(".", "")) : Number(m[1].replace(",", "."));
     return /^k/i.test(m[2]) ? n : n / 1000;
   }
 
@@ -163,6 +174,9 @@
   function readTrendyol(html, text) {
     const prices = [];
     const originals = [];
+    // قیمت فروشنده‌ی برنده دقیق‌ترین است؛ وقتی هست، قیمت‌های دیگر داده (قسط، بسته، کوپن…) کنار می‌روند.
+    const winnerPrices = [];
+    const winnerOriginals = [];
     const attributes = {};
     let title, brand, flash;
     const path = [];
@@ -181,13 +195,13 @@
       const winner = winnerVariant?.price;
       if (winner) {
         const now = priceValue(winner.discountedPrice);
-        if (now) prices.push(now);
+        if (now) winnerPrices.push(now);
         if (winnerVariant.isTyPlusEligible) {
           const plus = priceValue(winner.tyPlusCouponApplicablePrice);
-          if (plus) prices.push(plus);
+          if (plus) winnerPrices.push(plus);
         }
         const was = priceValue(winner.sellingPrice);
-        if (was && now && was > now) originals.push(was);
+        if (was && now && was > now) winnerOriginals.push(was);
       }
       if (winnerVariant?.isFlash === true) flash = true;
       walk(product, (node) => {
@@ -228,9 +242,11 @@
     // قیمت سبد و Plus خود کالا در داده‌ی صفحه هست. قیمت‌های متن صفحه بیشتر مال کالاهای پیشنهادی‌اند
     // (صفحه‌ی واقعی ده‌ها «Plus'a Özel Sepette» دارد)، پس فقط وقتی داده‌ی صفحه قیمت ندارد به کار می‌آیند.
     const fromText = textPrices(text);
-    const all = prices.length ? prices : [...fromText.plus, ...fromText.basket];
+    const structured = winnerPrices.length ? winnerPrices : prices;
+    const all = structured.length ? structured : [...fromText.plus, ...fromText.basket];
     const price = all.length ? Math.min(...all) : undefined;
-    const original = originals.length ? Math.max(...originals) : undefined;
+    const wasPrices = winnerPrices.length ? winnerOriginals : originals;
+    const original = wasPrices.length ? Math.max(...wasPrices) : undefined;
 
     const weightAttr = attributes[lower("Ağırlık")];
     const volumeAttr = attributes[lower("Hacim")] ?? attributes[lower("Hacim (ml)")];
@@ -238,7 +254,7 @@
     const ml = volumeMl(volumeAttr) ?? volumeMl(title);
 
     const result = { categoryPath: path };
-    if (price !== undefined) result.sourcePrice = asText(price);
+    if (price !== undefined) result.sourcePrice = priceText(price);
     if (title) result.title = title;
     if (brand) result.brand = brand;
     const categoryId = guessCategory(path, title, attributes[lower("Siluet")], brand);
@@ -248,7 +264,7 @@
     if (ml && (categoryId === "perfume" || categoryId === "cologne")) result.volumeMl = asText(ml);
     // تیک «تخفیف خورده» را کاربر می‌زند؛ خط‌خوردگی Trendyol اغلب همیشگی است. فقط برای نمایش.
     if (price !== undefined && original !== undefined && original > price) {
-      result.originalPrice = asText(original);
+      result.originalPrice = priceText(original);
     }
     // قیمت موقت (Flaş) ممکن است تا موقع سفارش عوض شود.
     if (flash) result.flash = true;

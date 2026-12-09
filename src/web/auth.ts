@@ -11,6 +11,9 @@ export const SESSION_COOKIE = "studio_session";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_FAILS = 5;
 const LOCK_MS = 15 * 60 * 1000;
+// شمارنده‌ی کلی: دستگاهی که هر بار آدرس تازه می‌گیرد (IPv6) از قفل هر دستگاه رد نشود.
+const MAX_FAILS_ALL = 20;
+const WINDOW_ALL_MS = 60 * 60 * 1000;
 
 export type LoginResult = { ok: true; cookie: string } | { ok: false; reason: "no-password" | "wrong" | "too-many" };
 
@@ -24,6 +27,8 @@ export function createAuth(path: string) {
   );
   // تلاش‌های غلط فقط در حافظه؛ با روشن و خاموش شدن سرور پاک می‌شوند.
   const fails = new Map<string, { count: number; until: number }>();
+  let failTimes: number[] = [];
+  let lockedAllUntil = 0;
 
   const sign = (expires: number) =>
     createHmac("sha256", Buffer.from(get("session_secret") ?? "", "hex")).update(String(expires)).digest("base64url");
@@ -58,11 +63,17 @@ export function createAuth(path: string) {
     /** ورود از یک دستگاه؛ بعد از ۵ رمز غلط آن دستگاه ۱۵ دقیقه قفل می‌شود. */
     login(password: string, device: string, now: number): LoginResult {
       if (!get("password_hash")) return { ok: false, reason: "no-password" };
+      if (now < lockedAllUntil) return { ok: false, reason: "too-many" };
       const f = fails.get(device);
       if (f && f.count >= MAX_FAILS && now < f.until) return { ok: false, reason: "too-many" };
       if (!passwordMatches(password)) {
         const count = f && now < f.until ? f.count + 1 : 1;
         fails.set(device, { count, until: now + LOCK_MS });
+        failTimes = [...failTimes.filter((t) => now - t < WINDOW_ALL_MS), now];
+        if (failTimes.length >= MAX_FAILS_ALL) {
+          lockedAllUntil = now + WINDOW_ALL_MS;
+          failTimes = [];
+        }
         return { ok: false, reason: "wrong" };
       }
       fails.delete(device);
@@ -102,4 +113,42 @@ export function isLocalNetwork(addr: string | undefined): boolean {
   const m = /^172\.(\d+)\./.exec(a);
   if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
   return /^(fe80:|fc|fd)/.test(a); // IPv6 محلی
+}
+
+/** اسم میزبانی که خود استودیو با آن باز می‌شود: خود مک، IP شبکه‌ی خانه، یا اسم .local مک. */
+function isOwnHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".local")) return true;
+  return /^[0-9.]+$/.test(h) || h.includes(":") ? isLocalNetwork(h) : false;
+}
+
+function hostOf(urlText: string): string | undefined {
+  try {
+    return new URL(urlText).host.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * جلوی دو حمله از صفحه‌های بیگانه در مرورگر مک را می‌گیرد:
+ * - DNS rebinding: اسم بیگانه‌ای که به خود مک اشاره می‌کند (Host نامعتبر).
+ * - فرم پنهان سایت دیگر (CSRF): POST با Origin یا Referer یا Sec-Fetch-Site بیگانه.
+ */
+export function isAllowedRequest(r: {
+  method: string;
+  host?: string;
+  origin?: string;
+  referer?: string;
+  secFetchSite?: string;
+}): boolean {
+  const host = (r.host ?? "").toLowerCase();
+  if (!host) return false;
+  const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.replace(/:\d+$/, "");
+  if (!isOwnHostname(hostname)) return false;
+  if (r.method === "GET" || r.method === "HEAD") return true;
+  if (r.secFetchSite === "cross-site") return false;
+  if (r.origin !== undefined) return hostOf(r.origin) === host;
+  if (r.referer !== undefined) return hostOf(r.referer) === host;
+  return true;
 }

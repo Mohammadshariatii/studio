@@ -555,7 +555,7 @@ function renderProducts(state: PageState): string {
       return `<section class="card product" style="--hue: var(${hue})">
   ${categoryBadge(item.categoryId)}
   <div>
-  <h2>${item.link ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
+  <h2>${/^https?:\/\//i.test(item.link) ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
   <ul class="chips">
     <li class="cat">${escapeHtml(names.get(item.categoryId) ?? item.categoryId)}</li>
     <li>${savedAtFormat.format(new Date(item.savedAt))}</li>

@@ -9,7 +9,7 @@ import { UserError } from "../core/errors.ts";
 import { networkInterfaces } from "node:os";
 import QRCode from "qrcode";
 import { renderPage, renderResults, type FormValues, type PageState, type PhoneAccessView } from "./page.ts";
-import { createAuth, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
+import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const dataDir = process.env.STUDIO_DATA_DIR ?? join(root, "data");
@@ -55,6 +55,22 @@ createServer(async (req, res) => {
     const addr = req.socket.remoteAddress;
     if (!isLocalNetwork(addr)) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("فقط از شبکه‌ی خانه");
+      return;
+    }
+    const header = (name: string) => {
+      const v = req.headers[name];
+      return Array.isArray(v) ? v[0] : v;
+    };
+    if (
+      !isAllowedRequest({
+        method: req.method ?? "GET",
+        host: header("host"),
+        origin: header("origin"),
+        referer: header("referer"),
+        secFetchSite: header("sec-fetch-site"),
+      })
+    ) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("درخواست از یک صفحه‌ی دیگر پذیرفته نیست.");
       return;
     }
 

@@ -112,6 +112,35 @@ describe("خواندن صفحه‌ی کالای Trendyol (افزونه)", () => 
     expect(readTrendyol(perfumeHtml, "Plus'a Özel 1.200 TL").sourcePrice).toBe("7450");
   });
 
+  it("وزن ترکی با جداکننده‌ی هزارگان («1.200 gr») ۱٫۲ کیلوست، نه ۱ گرم", () => {
+    const html = `<script>window.__PRODUCT_DETAIL_APP_INITIAL_STATE__={"product":{"name":"Bot","attributes":[{"key":{"name":"Ağırlık"},"value":{"name":"1.200 gr"}}],"price":{"sellingPrice":{"value":3200}}}};</script>`;
+    expect(readTrendyol(html, "").weightKg).toBe("1.2");
+  });
+
+  it("وقتی قیمت فروشنده‌ی برنده هست، قیمت‌های دیگر داخل داده (مثل قسط) آن را پایین نمی‌آورند", () => {
+    const state = {
+      product: {
+        name: "Mont",
+        merchantListing: { winnerVariant: { price: { discountedPrice: { value: 900 }, sellingPrice: { value: 1000 } } } },
+        installment: { basketPrice: 150 },
+      },
+    };
+    const html = `<script>window["__envoy__SHARED_PROPS"]=${JSON.stringify(state)};</script>`;
+    const r = readTrendyol(html, "");
+    expect(r.sourcePrice).toBe("900");
+    expect(r.originalPrice).toBe("1000");
+  });
+
+  it("قیمت به دو رقم اعشار گرد می‌شود (استودیو کوروش را می‌پذیرد)", () => {
+    const html = `<script type="application/ld+json">{"@type":"Product","name":"Kazak","offers":{"price":"1009.341"}}</script>`;
+    expect(readTrendyol(html, "").sourcePrice).toBe("1009.34");
+  });
+
+  it("«Şişme» در عنوان بر «Mont» مسیر مقدم است (پفی ۱ کیلو، نه کاپشن سبک)", () => {
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Kadın Kapüşonlu Şişme Mont" })}</script><script type="application/ld+json">${JSON.stringify({ "@type": "BreadcrumbList", itemListElement: [{ name: "Kadın" }, { name: "Giyim" }, { name: "Mont" }] })}</script>`;
+    expect(readTrendyol(html, "").categoryId).toBe("puffer");
+  });
+
   it("حجم فقط برای عطر و ادکلن فرستاده می‌شود", () => {
     const html = `<script type="application/ld+json">{"@type":"Product","name":"Nemlendirici Krem 50 ml","offers":{"price":"600"}}</script><script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[{"name":"Kozmetik"},{"name":"Cilt Bakım"}]}</script>`;
     const r = readTrendyol(html, "");

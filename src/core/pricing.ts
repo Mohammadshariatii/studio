@@ -37,6 +37,7 @@ export function roundDownSalePrice(toman: number, pattern: SaleRounding): number
   const endings = pattern === "490-990" ? [990_000, 490_000] : [990_000];
   const base = Math.floor(toman / MILLION) * MILLION;
   for (const millions of [base, base - MILLION]) {
+    if (millions < 0) break;
     for (const ending of endings) {
       if (millions + ending <= toman) return millions + ending;
     }

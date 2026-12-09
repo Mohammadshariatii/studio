@@ -3,6 +3,7 @@ import { createStudio } from "../src/core/studio.ts";
 import { createMemoryStore } from "../src/core/memory-store.ts";
 import { createSqliteStore } from "../src/core/sqlite-store.ts";
 import { UserError } from "../src/core/errors.ts";
+import { roundDownSalePrice } from "../src/core/pricing.ts";
 
 const today = () => new Date("2026-12-05T10:00:00+03:30"); // ۱۴ آذر ۱۴۰۵
 
@@ -84,6 +85,26 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       s.deleteProduct(id);
       expect(s.listProducts()).toEqual([]);
       expect(s.getProduct(id)).toBeUndefined();
+    });
+
+    it("ویرایش فقط اسم یا یادداشت، تاریخ و قیمت ذخیره‌شده را نگه می‌دارد (قیمتی که به مشتری گفته شده)", () => {
+      const { s } = setup();
+      const id = s.saveProduct({ input: shoes, title: "Belo", link: "", note: "" });
+      const before = s.getProduct(id)!;
+      s.setRouteRate(route, "7000");
+      s.updateProduct(id, { input: shoes, title: "Belo", link: "", note: "سایز ۴۱" });
+      const after = s.getProduct(id)!;
+      expect(after.note).toBe("سایز ۴۱");
+      expect(after.savedAt).toBe(before.savedAt);
+      expect(after.saved).toEqual(before.saved);
+    });
+
+    it("لینک کالا فقط http یا https پذیرفته می‌شود", () => {
+      const { s } = setup();
+      const bad = { input: shoes, title: "x", link: "javascript:alert(1)", note: "" };
+      expect(() => s.saveProduct(bad)).toThrow(UserError);
+      expect(s.saveProduct({ ...bad, link: "https://www.trendyol.com/x-p-1" })).toBeGreaterThan(0);
+      expect(s.saveProduct({ ...bad, link: "" })).toBeGreaterThan(0);
     });
 
     it("کالایی که حساب نمی‌شود ذخیره هم نمی‌شود", () => {
@@ -381,6 +402,24 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(r.goodsToman).toBe(12_908_999); // ۱٬۹۸۹٫۰۶ × ۶٬۴۹۰ = ۱۲٬۹۰۸٬۹۹۹٫۴
       expect(r.originalGoodsToman).toBe(25_960_000); // ۴٬۰۰۰ × ۶٬۴۹۰
       expect(intermediary(studio().priceProduct(shoes)).originalGoodsToman).toBeNull();
+    });
+
+    it("قیمت، وزن و حجم صفر یا منفی پذیرفته نیست (اشتباه تایپی نباید کرایه را حذف کند)", () => {
+      const s = studio();
+      expect(() => s.priceProduct({ sourcePrice: "0", categoryId: "shoes" })).toThrow(UserError);
+      expect(() => s.priceProduct({ sourcePrice: "300", categoryId: "tshirt", weightKg: "0" })).toThrow(UserError);
+      expect(() => s.priceProduct({ sourcePrice: "3000", categoryId: "perfume", volumeMl: "0" })).toThrow(UserError);
+    });
+
+    it("درصدهای تنظیمات بیش از ۲۰۰٪ پذیرفته نیستند", () => {
+      expect(() => studio().updateSettings({ discountExtraPercent: "500" })).toThrow(UserError);
+      expect(() => studio().updateSettings({ riskReservePercent: "300" })).toThrow(UserError);
+    });
+
+    it("رُند رو به پایین زیر ۴۹۰ هزار، صفر است نه منفی", () => {
+      expect(roundDownSalePrice(300_000, "490-990")).toBe(0);
+      expect(roundDownSalePrice(14_920_510, "490-990")).toBe(14_490_000);
+      expect(roundDownSalePrice(14_995_000, "990")).toBe(14_990_000);
     });
 
     it("سود بیشتر از نصف قیمت تمام‌شده هشدار «احتمالاً گران‌تر از رقبا» می‌دهد", () => {
