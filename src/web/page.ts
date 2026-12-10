@@ -455,7 +455,12 @@ summary { cursor: pointer; font-weight: 600; }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 #story-status { margin: 6px 0 0; font-size: .88rem; }
-.copy-box + .copy-box { margin-top: 12px; }
+.copy-box { margin-top: 12px; }
+.caption-variants { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px; margin: 8px 0 6px; border-radius: 12px; background: var(--canvas); }
+.caption-variants button { margin: 0; padding: 6px; background: none; color: var(--muted); font-size: .88rem; }
+.caption-variants button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
+#caption-insta { width: 100%; font: inherit; font-size: .88rem; line-height: 1.75; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); resize: vertical; }
+#caption-hint { margin: 4px 0 0; }
 .copy-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .copy-head label { margin: 0; }
 .copy { width: auto; margin: 0; padding: 5px 14px; font-size: .85rem; }
@@ -1263,7 +1268,12 @@ function renderStory(s: Story): string {
     </div>
   </section>
   <section class="card">
-    ${copyBox("caption-insta", "کپشن اینستاگرام", s.caption)}
+    <div class="copy-head"><label for="caption-insta">کپشن اینستاگرام</label><button type="button" class="copy" data-for="caption-insta">کپی</button></div>
+    <div class="caption-variants" role="radiogroup" aria-label="نمونه‌ی کپشن">${s.captions
+      .map((c, i) => `<button type="button" role="radio" aria-checked="${i === 0}" data-i="${i}">${escapeHtml(c.label)}</button>`)
+      .join("")}</div>
+    <textarea id="caption-insta" rows="8" dir="rtl" aria-describedby="caption-hint">${escapeHtml(s.captions[0]?.text ?? "")}</textarea>
+    <p class="hint" id="caption-hint">متن را هر جور خواستی عوض کن؛ «کپی» همان متنِ عوض‌شده را برمی‌دارد.</p>
     ${copyBox("caption-telegram", "متن کانال تلگرام", s.telegram)}
   </section>
 </div>
@@ -1292,20 +1302,45 @@ const storyScript = `
   const fit = (t, font, px, maxW) => { let s = px; ctx.font = font(s); while (s > 18 && ctx.measureText(t).width > maxW) { s -= 2; ctx.font = font(s); } return font(s); };
   const isolate = (t) => t.replace(/[@A-Za-z0-9._+-]+/g, (m) => "\\u2066" + m + "\\u2069");
 
-  function photoCard(img, x, y, w, h, r) {
-    ctx.save(); ctx.shadowColor = "rgba(53,58,107,.13)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 16;
+  // عکس دقیقاً به اندازه‌ی خودش (بدون قاب سفید اضافه) در جعبه‌ی داده‌شده، وسط‌چین. جای واقعی عکس را برمی‌گرداند.
+  const aspectOf = (ph) => (ph ? ph.sw / ph.sh : 2 / 3);
+  function photoCard(ph, bx, by, bw, bh, r) {
+    const aspect = aspectOf(ph);
+    const w = Math.min(bw, bh * aspect), h = w / aspect;
+    const x = bx + (bw - w) / 2, y = by;
+    ctx.save(); ctx.shadowColor = "rgba(53,58,107,.16)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 16;
     round(x, y, w, h, r); ctx.fillStyle = C.card; ctx.fill(); ctx.restore();
-    const p = 14;
-    ctx.save(); round(x + p, y + p, w - 2 * p, h - 2 * p, r - 10); ctx.clip();
-    if (img) {
-      const k = Math.max((w - 2 * p) / img.width, (h - 2 * p) / img.height);
-      const iw = img.width * k, ih = img.height * k;
-      ctx.drawImage(img, x + p + (w - 2 * p - iw) / 2, y + p + (h - 2 * p - ih) / 2, iw, ih);
-    } else {
-      ctx.fillStyle = "#F3F4FB"; ctx.fillRect(x, y, w, h);
-      text("عکس کالا", x + w / 2, y + h / 2, F(600, 40), C.muted);
-    }
+    ctx.save(); round(x, y, w, h, r); ctx.clip();
+    if (ph) ctx.drawImage(ph.img, ph.sx, ph.sy, ph.sw, ph.sh, x, y, w, h);
+    else { ctx.fillStyle = "#F3F4FB"; ctx.fillRect(x, y, w, h); text("عکس کالا", x + w / 2, y + h / 2, F(600, 40), C.muted); }
     ctx.restore();
+    return { x, y, w, h };
+  }
+
+  // حاشیه‌ی سفیدِ خالیِ دور عکس (پس‌زمینه‌ی عکس‌های Trendyol) بریده می‌شود؛ اگر مرورگر اجازه ندهد، عکس کامل می‌ماند.
+  function trim(img) {
+    const full = { img, sx: 0, sy: 0, sw: img.width, sh: img.height };
+    try {
+      const k = Math.min(1, 300 / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const x = c.getContext("2d"); x.drawImage(img, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data;
+      const ink = (i) => d[i + 3] > 20 && (d[i] < 238 || d[i + 1] < 238 || d[i + 2] < 238);
+      const rowHas = (yy) => { let n = 0; for (let xx = 0; xx < w; xx++) if (ink((yy * w + xx) * 4)) n++; return n > w * 0.01; };
+      const colHas = (xx) => { let n = 0; for (let yy = 0; yy < h; yy++) if (ink((yy * w + xx) * 4)) n++; return n > h * 0.01; };
+      let t = 0, b = h - 1, l = 0, r = w - 1;
+      while (t < b && !rowHas(t)) t++;
+      while (b > t && !rowHas(b)) b--;
+      while (l < r && !colHas(l)) l++;
+      while (r > l && !colHas(r)) r--;
+      if (b - t < h * 0.2 || r - l < w * 0.2) return full;
+      const pad = Math.round(Math.max(b - t, r - l) * 0.04);
+      t = Math.max(0, t - pad); b = Math.min(h - 1, b + pad); l = Math.max(0, l - pad); r = Math.min(w - 1, r + pad);
+      return { img, sx: l / k, sy: t / k, sw: (r - l + 1) / k, sh: (b - t + 1) / k };
+    } catch {
+      return full;
+    }
   }
 
   function badge(x, y) {
@@ -1375,25 +1410,34 @@ const storyScript = `
 
     const top = S.pageName ? 130 : 100;
     if (S.pageName) text(S.pageName, W / 2, 92, F(800, 40), C.ink);
-    let y;
-    if (layout === "one") {
-      photoCard(photos[0], 140, top, 800, 1100, 56);
-      badge(170, top + 40);
-      y = top + 1100 + 84;
-    } else {
-      photoCard(photos[0], 50, top, 480, 940, 46);
-      photoCard(photos[1], 550, top + 50, 480, 940, 46);
-      badge(100, top + 30);
-      y = top + 990 + 84;
-    }
-    const items = [];
-    if (S.sizes) items.push({ label: "سایز " + S.sizes, latin: false });
+    const items = [{ label: S.ask, latin: false }];
     for (const d of layout === "two" ? S.details : S.details.slice(0, 1)) items.push({ label: d, latin: false });
     items.forEach((c) => (c.label = isolate(c.label)));
-    // متن و قیمت وسط فضای زیر عکس تا بالای خط آیدی‌ها.
     const used = (S.brand ? 52 : 0) + (S.name ? 34 : 0) + (chips(items, 0, true) + 10) + 16 + (S.before ? 56 : 0) + 150 + 70;
     const bottom = S.footer.length ? H - 120 : H - 60;
-    y += Math.max(0, (bottom - y - used) / 2);
+    // اندازه‌ی عکس‌ها: یک عکس تا ۸۴۰×۱۱۲۰؛ دو عکس هم‌قد، هر کدام تا ۴۸۰ پهنا.
+    const GAP = 84;
+    const room = bottom - top - GAP - used;
+    // ارتفاع هر عکس با شکل خودش؛ در قالب دو عکسی، عکس دوم کمی پایین‌تر (۴۰) و هر دو هم‌مرکز.
+    const STAGGER = 40;
+    const hOne = Math.min(room, 1120, 840 / aspectOf(photos[0]));
+    const hA = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[0]));
+    const hB = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[1]));
+    const photoH = layout === "one" ? hOne : Math.max(hA, hB) + STAGGER;
+    // عکس و متن با هم وسط فضای بین بالا و خط آیدی‌ها.
+    const start = top + Math.max(0, (bottom - top - (photoH + GAP + used)) / 2);
+    let y;
+    if (layout === "one") {
+      const a = photoCard(photos[0], 0, start, W, hOne, 48);
+      badge(a.x + 30, a.y + 30);
+      y = a.y + a.h + GAP;
+    } else {
+      const mid = start + (photoH - STAGGER) / 2;
+      const a = photoCard(photos[0], 40, mid - hA / 2, 490, hA, 40);
+      const b = photoCard(photos[1], 550, mid - hB / 2 + STAGGER, 490, hB, 40);
+      badge(a.x + 30, a.y + 30);
+      y = start + photoH + GAP;
+    }
     if (S.brand) { text(S.brand, W / 2, y, fit(S.brand, (s) => F(800, s), 56, 940), C.ink, "ltr"); y += 52; }
     if (S.name) { text(S.name, W / 2, y, fit(S.name, (s) => F(500, s), 34, 940), C.muted, "ltr"); y += 34; }
     y = chips(items, y + 10);
@@ -1409,7 +1453,7 @@ const storyScript = `
     const p = new Promise((resolve) => {
       const img = new Image();
       if (cors) img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
+      img.onload = () => resolve(trim(img));
       img.onerror = () => resolve(null);
       img.src = src;
     });
@@ -1473,6 +1517,19 @@ const storyScript = `
       status.textContent = "Trendyol اجازه‌ی ذخیره‌ی این عکس را نداد؛ با «عکس خودم» عکس را انتخاب کن.";
     }
   });
+
+  // نمونه‌های کپشن؛ ویرایش هر نمونه با رفتن به نمونه‌ی دیگر گم نمی‌شود.
+  const texts = S.captions.map((c) => c.text);
+  const insta = document.getElementById("caption-insta");
+  let current = 0;
+  for (const b of document.querySelectorAll(".caption-variants [role=radio]")) {
+    b.addEventListener("click", () => {
+      texts[current] = insta.value;
+      current = Number(b.dataset.i);
+      insta.value = texts[current];
+      for (const x of document.querySelectorAll(".caption-variants [role=radio]")) x.setAttribute("aria-checked", String(x === b));
+    });
+  }
 
   for (const b of document.querySelectorAll(".copy")) {
     b.addEventListener("click", async () => {

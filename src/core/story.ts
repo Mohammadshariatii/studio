@@ -32,9 +32,9 @@ export interface Story {
   name: string;
   salePrice: string;
   before?: { price: string; percentOff: string };
-  /** سایزهای موجود، کوتاه: «M، L» یا «37 تا 47»؛ خالی یعنی معلوم نیست. */
-  sizes: string;
-  /** چند نکته‌ی کوتاه برای روی استوری (اندازه، دوخت، رنگ‌ها). */
+  /** موجودی، سایز و رنگ را مشتری در دایرکت می‌پرسد (روی استوری). */
+  ask: string;
+  /** چند نکته‌ی کوتاه برای روی استوری (اندازه، دوخت). */
   details: string[];
   /** خط زیر قیمت. */
   delivery: string;
@@ -42,7 +42,8 @@ export interface Story {
   footer: string[];
   pageName: string;
   images: string[];
-  caption: string;
+  /** سه نمونه کپشن اینستاگرام؛ کاربر یکی را انتخاب و ویرایش می‌کند. */
+  captions: { label: string; text: string }[];
   telegram: string;
 }
 
@@ -54,22 +55,6 @@ function shortName(title: string, brand: string): string {
   if (brand && name.toLocaleLowerCase("tr").startsWith(brand.toLocaleLowerCase("tr"))) name = name.slice(brand.length).trim();
   name = name.replace(/\s+[A-Z0-9]*\d{5,}[A-Z0-9-]*$/i, "").trim();
   return name.length > 48 ? `${name.slice(0, 46).trim()}…` : name;
-}
-
-/** سایزهای موجود، کوتاه. سایز کفش «42,5» و «42.5» یکی است؛ سایزهای زیاد «اولی تا آخری» می‌شوند. */
-function sizeText(facts: ProductFacts): string {
-  const list: string[] = [];
-  for (const s of facts.sizes ?? []) {
-    if (!s.inStock) continue;
-    const size = s.size.trim().replace(/^(\d+),(\d)$/, "$1.$2");
-    if (!list.includes(size)) list.push(size);
-  }
-  if (!list.length) return "";
-  const numeric = list.every((x) => /^\d+(\.\d)?$/.test(x));
-  if (numeric) list.sort((a, b) => Number(a) - Number(b));
-  // سایز کفش از ۴ تا به بالا، سایز لباس از ۶ تا به بالا بازه می‌شود.
-  if (list.length > (numeric ? 3 : 5)) return `${list[0]} تا ${list[list.length - 1]}`;
-  return list.join("، ");
 }
 
 const hashtag = (s: string) => `#${s.trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_]/gu, "")}`;
@@ -86,38 +71,58 @@ const TRENDYOL_IMAGE = /^https:\/\/cdn\.dsmcdn\.com\/[^\s"'<>]+$/;
 export function buildStory(input: StoryInput): Story {
   const brand = (input.brand ?? "").trim();
   const name = shortName(input.title, brand);
+  const title = [brand, name].filter(Boolean).join(" | ");
   const shop = input.shop;
   const salePrice = fa.format(input.salePrice);
   const before = input.before
     ? { price: fa.format(input.before.price), percentOff: fa.format(input.before.percentOff) }
     : undefined;
-  const sizes = sizeText(input.facts);
   const fit = input.facts.fit ? FIT[input.facts.fit] : undefined;
   const cut = input.facts.cut;
-  const moreColors = (input.facts.colors?.length ?? 0) > 1;
-  const details = [fit?.short, cut && `مدل ${cut}`, moreColors && "رنگای دیگه هم داریم"].filter((x): x is string => !!x);
+  const details = [fit?.short, cut && `مدل ${cut}`].filter((x): x is string => !!x);
   const delivery = shop.city ? `قیمت نهایی، تحویل در ${shop.city}` : "قیمت نهایی، با کرایه";
   const footer = [shop.instagram, shop.contact].filter(Boolean);
-
-  const lines: string[] = [`😍 ${[brand, name].filter(Boolean).join(" | ")}`, ""];
-  if (before) {
-    lines.push(`🔥 ${before.percentOff}٪ تخفیف واقعی خورده!`);
-    lines.push(`قبلاً ${before.price} تومان بود، الان فقط ${salePrice} تومان`);
-  } else {
-    lines.push(`💛 قیمت: ${salePrice} تومان`);
-  }
-  if (sizes) lines.push(`📏 سایز ${sizes} موجوده`);
-  if (fit) lines.push(`👌 ${fit.line}`);
-  if (cut) lines.push(`✂️ مدلش ${cut}ه`);
-  if (moreColors) lines.push("🎨 رنگای دیگه‌شم داریم، بپرس 😉");
-  lines.push(shop.city ? `🚚 قیمت نهاییه، تحویل تو ${shop.city}` : "🚚 قیمت نهاییه، کرایه‌ش هم حساب شده");
-  lines.push(shop.contact ? `📩 برای سفارش: ${shop.contact}` : "📩 برای سفارش دایرکت بده 💌");
-  const body = lines.join("\n");
-
+  // موجودی، سایز و رنگ را فهرست نمی‌کنیم؛ مشتری می‌پرسد.
+  const ask = shop.contact
+    ? `📩 برای استعلام موجودی، سایزبندی و رنگبندی: ${shop.contact}`
+    : "📩 برای استعلام موجودی، سایزبندی و رنگبندی دایرکت بده 💌";
+  const shipLine = shop.city ? `🚚 قیمت نهاییه، تحویل تو ${shop.city}` : "🚚 قیمت نهاییه، کرایه‌ش هم حساب شده";
   const tags = [brand && hashtag(brand.replace(/\s+/g, "")), "#خرید_از_ترکیه", "#ترندیول", input.categoryName && hashtag(input.categoryName), shop.city && hashtag(shop.city)]
     .filter(Boolean)
     .join(" ");
-  const telegram = [body, shop.instagram && `🆔 ${shop.instagram}`].filter(Boolean).join("\n");
+  const join = (lines: (string | false | undefined)[]) => lines.filter((l): l is string => typeof l === "string").join("\n");
+
+  const friendly = join([
+    `😍 ${title}`,
+    "",
+    ...(before
+      ? [`🔥 ${before.percentOff}٪ تخفیف واقعی خورده!`, `قبلاً ${before.price} تومان بود، الان فقط ${salePrice} تومان`]
+      : [`💛 قیمت: ${salePrice} تومان`]),
+    fit && `👌 ${fit.line}`,
+    cut && `✂️ مدلش ${cut}ه`,
+    shipLine,
+    ask,
+  ]);
+  const short = join([
+    `${title} 😍`,
+    `💛 ${salePrice} تومان${before ? ` (به‌جای ${before.price})` : ""}`,
+    ask,
+  ]);
+  const sale = join([
+    before ? `🚨 ${before.percentOff}٪ تخفیف واقعی! 🚨` : "✨ یه انتخاب خوشگل ✨",
+    title,
+    "",
+    ...(before ? [`❌ ${before.price} تومان`, `✅ ${salePrice} تومان`] : [`✅ فقط ${salePrice} تومان`]),
+    "⏳ تا موجوده بجنب!",
+    fit && `👌 ${fit.short}`,
+    ask,
+  ]);
+  const captions = [
+    { label: "دوستانه", text: `${friendly}\n\n${tags}` },
+    { label: "کوتاه", text: `${short}\n\n${tags}` },
+    { label: "حراجی", text: `${sale}\n\n${tags}` },
+  ];
+  const telegram = join([friendly, shop.instagram && `🆔 ${shop.instagram}`]);
 
   const images = [...new Set((input.images ?? []).filter((u) => TRENDYOL_IMAGE.test(u)))].slice(0, 8);
   return {
@@ -125,13 +130,13 @@ export function buildStory(input: StoryInput): Story {
     name,
     salePrice,
     ...(before ? { before } : {}),
-    sizes,
+    ask: "موجودی، سایز و رنگ: دایرکت",
     details,
     delivery,
     footer,
     pageName: shop.pageName,
     images,
-    caption: `${body}\n\n${tags}`,
+    captions,
     telegram,
   };
 }

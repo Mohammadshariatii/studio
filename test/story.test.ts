@@ -10,7 +10,6 @@ const base = {
     sizes: [
       { size: "S", inStock: false },
       { size: "M", inStock: true },
-      { size: "L", inStock: true },
     ],
     fit: "large" as const,
     cut: "Slim Fit",
@@ -18,53 +17,67 @@ const base = {
   },
   shop: emptyShop,
 };
+const shop = { pageName: "ناز شاپ", instagram: "@naz.shop", contact: "تلگرام @naz_order", city: "مشهد" };
 
 describe("استوری تک‌کالا", () => {
-  it("اسم کوتاه بدون برند و کد کالا، و سایزهای موجود", () => {
+  it("اسم کوتاه بدون برند و کد کالا", () => {
     const s = buildStory(base);
     expect(s.brand).toBe("Pierre Cardin");
     expect(s.name).toBe("Siyah Slim Fit Basic Sweatshirt");
-    expect(s.sizes).toBe("M، L");
     expect(s.salePrice).toBe("۷٬۹۹۰٬۰۰۰");
     expect(s.before).toBeUndefined();
   });
 
-  it("تخفیف واقعی: قیمت قبل و درصد", () => {
-    const s = buildStory({ ...base, before: { price: 14_920_000, percentOff: 46 } });
-    expect(s.before).toEqual({ price: "۱۴٬۹۲۰٬۰۰۰", percentOff: "۴۶" });
-    expect(s.caption).toContain("۴۶٪ تخفیف واقعی");
-    expect(s.caption).toContain("۱۴٬۹۲۰٬۰۰۰");
+  it("موجودی، سایز و رنگ را با دایرکت می‌پرسند؛ سایزها فهرست نمی‌شوند", () => {
+    const s = buildStory(base);
+    expect(s.ask).toBe("موجودی، سایز و رنگ: دایرکت");
+    expect(s.details).toEqual(["یه سایز بزرگ‌تر بردار", "مدل Slim Fit"]);
+    for (const c of s.captions) {
+      expect(c.text).not.toContain("سایز M");
+      expect(c.text).toContain("برای استعلام موجودی، سایزبندی و رنگبندی");
+    }
   });
 
-  it("بدون مشخصات صفحه، پایین استوری خالی است و کپشن «دایرکت» می‌گوید", () => {
+  it("سه نمونه کپشن: دوستانه، کوتاه و حراجی", () => {
+    const s = buildStory({ ...base, before: { price: 14_920_000, percentOff: 46 } });
+    expect(s.captions.map((c) => c.label)).toEqual(["دوستانه", "کوتاه", "حراجی"]);
+    const [friendly, short, sale] = s.captions.map((c) => c.text);
+    expect(friendly).toContain("😍 Pierre Cardin | Siyah Slim Fit Basic Sweatshirt");
+    expect(friendly).toContain("۴۶٪ تخفیف واقعی خورده");
+    expect(friendly).toContain("یه کوچولو کوچیک کار شده");
+    expect(friendly).toContain("مدلش Slim Fit");
+    expect(short!.split("\n").length).toBeLessThan(friendly!.split("\n").length);
+    expect(short).toContain("۷٬۹۹۰٬۰۰۰ تومان");
+    expect(sale).toContain("۴۶٪ تخفیف واقعی");
+    expect(sale).toContain("۱۴٬۹۲۰٬۰۰۰");
+    for (const t of [friendly, short, sale]) {
+      expect(t).toContain("#PierreCardin");
+      expect(t).toContain("#خرید_از_ترکیه");
+      expect(t).toContain("#بافت_و_ژاکت");
+    }
+  });
+
+  it("بدون تخفیف، کپشن حراجی ادعای تخفیف نمی‌کند", () => {
+    const sale = buildStory(base).captions[2]!.text;
+    expect(sale).not.toContain("تخفیف");
+    expect(sale).toContain("۷٬۹۹۰٬۰۰۰");
+  });
+
+  it("بدون مشخصات صفحه، پایین استوری خالی است و «دایرکت بده» می‌گوید", () => {
     const s = buildStory(base);
     expect(s.footer).toEqual([]);
     expect(s.delivery).toBe("قیمت نهایی، با کرایه");
-    expect(s.caption).toContain("برای سفارش دایرکت بده");
+    expect(s.captions[0]!.text).toContain("دایرکت بده");
   });
 
   it("با مشخصات صفحه: شهر تحویل، آیدی و راه سفارش", () => {
-    const shop = { pageName: "ناز شاپ", instagram: "@naz.shop", contact: "تلگرام @naz_order", city: "مشهد" };
     const s = buildStory({ ...base, shop });
     expect(s.delivery).toBe("قیمت نهایی، تحویل در مشهد");
     expect(s.footer).toEqual(["@naz.shop", "تلگرام @naz_order"]);
-    expect(s.caption).toContain("برای سفارش: تلگرام @naz_order");
-    expect(s.caption).toContain("#مشهد");
+    expect(s.captions[0]!.text).toContain("تلگرام @naz_order");
+    expect(s.captions[0]!.text).toContain("#مشهد");
     expect(s.telegram).toContain("@naz.shop");
     expect(s.telegram).not.toContain("#");
-  });
-
-  it("کپشن: قیمت، سایز، راهنمای اندازه، دوخت، رنگ‌ها و هشتگ‌ها", () => {
-    const c = buildStory(base).caption;
-    expect(c).toContain("Pierre Cardin | Siyah Slim Fit Basic Sweatshirt");
-    expect(c).toContain("قیمت: ۷٬۹۹۰٬۰۰۰ تومان");
-    expect(c).toContain("سایز M، L موجوده");
-    expect(c).toContain("یه سایز بزرگ‌تر بردار");
-    expect(c).toContain("Slim Fit");
-    expect(c).toContain("رنگای دیگه‌شم داریم");
-    expect(c).toContain("#PierreCardin");
-    expect(c).toContain("#خرید_از_ترکیه");
-    expect(c).toContain("#بافت_و_ژاکت");
   });
 
   it("فقط عکس‌های Trendyol پذیرفته می‌شوند، تا ۸ تا", () => {
@@ -72,16 +85,5 @@ describe("استوری تک‌کالا", () => {
     const s = buildStory({ ...base, images: [ok, "javascript:alert(1)", ...Array(10).fill(ok.replace("1_", "2_"))] });
     expect(s.images[0]).toBe(ok);
     expect(s.images).toHaveLength(2);
-  });
-
-  it("سایز کفش کوتاه می‌شود: «۳۷ تا ۴۷»، با ۴۲,۵ و ۴۲.۵ یکی", () => {
-    const sizes = ["37", "38", "38,5", "42,5", "47", "42.5"].map((size) => ({ size, inStock: true }));
-    expect(buildStory({ ...base, facts: { sizes } }).sizes).toBe("37 تا 47");
-    const many = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"].map((size) => ({ size, inStock: true }));
-    expect(buildStory({ ...base, facts: { sizes: many } }).sizes).toBe("XS تا 4XL");
-  });
-
-  it("مشخصات کوتاه برای روی استوری", () => {
-    expect(buildStory(base).details).toEqual(["یه سایز بزرگ‌تر بردار", "مدل Slim Fit", "رنگای دیگه هم داریم"]);
   });
 });
