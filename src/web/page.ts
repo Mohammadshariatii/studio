@@ -1081,9 +1081,6 @@ function renderMarginNote(sale: NonNullable<RoutePricing["sale"]>, settings: Pri
   const asked = [m.percentBp ? `${bpToPercent(m.percentBp)}٪` : "", m.fixedToman ? `${tomanFormat.format(m.fixedToman)} تومان` : ""]
     .filter(Boolean)
     .join(" + ");
-  if (sale.cappedAtOriginal) {
-    return `<p class="margin-note">قیمت به سقف قیمت بدون تخفیف رسید؛ سود بیشتر از این قیمت را بالا نمی‌برد.</p>`;
-  }
   const real = Math.round((sale.profit / sale.landedCost) * 100);
   const step = settings.saleRounding === "990" ? "۹۹۰ هزار" : "۴۹۰ یا ۹۹۰ هزار";
   if (!m.percentBp) {

@@ -491,6 +491,18 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(intermediary(studio().priceProduct({ sourcePrice: "1839.2", categoryId: "shoes" })).sale?.cappedAtOriginal).toBe(false);
     });
 
+    it("سود دلخواه خود کاربر سقف ندارد؛ فقط می‌گوید از قیمت بی‌تخفیف بالاتر رفت", () => {
+      const converse = { sourcePrice: "1839.2", categoryId: "shoes", originalPrice: "2299" };
+      const r = intermediary(studio().priceProduct({ ...converse, marginPercent: "100" }));
+      expect(r.sale?.salePrice).toBeGreaterThan(14_490_000);
+      expect(r.sale?.cappedAtOriginal).toBe(false);
+      expect(r.warnings.map((w) => w.kind)).toContain("own-margin-above-original");
+      expect(r.beforeDiscount).toBeNull();
+      // سود دلخواه کم که زیر سقف می‌ماند هشداری ندارد.
+      const low = intermediary(studio().priceProduct({ ...converse, marginPercent: "5" }));
+      expect(low.warnings.map((w) => w.kind)).not.toContain("own-margin-above-original");
+    });
+
     it("اگر زیر مبلغ بی‌تخفیف، کف سود نمی‌ماند، کف سود حفظ می‌شود و هشدار می‌دهد", () => {
       // تخفیف خیلی کم: ۱٬۹۰۰ × ۶٬۴۹۰ = ۱۲٬۳۳۱٬۰۰۰ (سقف ۱۱٬۹۹۰٬۰۰۰) ولی تمام‌شده ۱۲٬۵۸۶٬۰۰۰ است.
       // کف سود ۱٫۲ میلیون: ۱۳٬۷۸۶٬۰۰۰ رُند بالا ۱۳٬۹۹۰٬۰۰۰.

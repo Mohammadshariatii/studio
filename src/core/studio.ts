@@ -10,7 +10,7 @@ import {
 import { toMinorUnits } from "./numbers.ts";
 import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
-import { capAtOriginal, priceSale, type MarginChoice } from "./pricing.ts";
+import { capAtOriginal, priceSale, roundDownSalePrice, type MarginChoice } from "./pricing.ts";
 import { assessRoute, type Verdict } from "./verdict.ts";
 
 export interface StudioDeps {
@@ -152,7 +152,8 @@ export type PricingWarning =
   | { kind: "stale-route-rate"; severity: "red" | "orange"; ageDays: number; message: string }
   | { kind: "estimated-shipping"; severity: "orange"; message: string }
   | { kind: "high-markup"; severity: "orange"; message: string }
-  | { kind: "above-original"; severity: "red"; message: string };
+  | { kind: "above-original"; severity: "red"; message: string }
+  | { kind: "own-margin-above-original"; severity: "orange"; message: string };
 
 /** آخرین نرخ یک روش فعال و سنش. */
 export interface RouteRateStatus {
@@ -508,12 +509,19 @@ export function createStudio({ store, clock }: StudioDeps) {
           let beforeDiscount: RoutePricing["beforeDiscount"] = null;
           if (originalKurus > kurus) {
             const originalGoods = toWholeToman(originalKurus * rate.toman * 10);
-            const { aboveOriginal, ...capped } = capAtOriginal(
-              sale,
-              originalGoods,
-              settings,
-            );
+            // سقف «قیمت بی‌تخفیف» فقط برای سود خودکار است؛ سودی که کاربر برای همین کالا نوشته، همان می‌ماند.
+            const own = choice.source === "product";
+            const { aboveOriginal, ...capped } = own
+              ? { ...sale, aboveOriginal: false }
+              : capAtOriginal(sale, originalGoods, settings);
             sale = capped;
+            if (own && sale.salePrice > roundDownSalePrice(originalGoods, settings.saleRounding)) {
+              warnings.push({
+                kind: "own-margin-above-original",
+                severity: "orange",
+                message: "با سود دلخواه تو، قیمتت از قیمت بی‌تخفیف همین کالا بالاتر است؛ در پست «تخفیف» ننویس.",
+              });
+            }
             if (aboveOriginal) {
               warnings.push({
                 kind: "above-original",
