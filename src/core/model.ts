@@ -1,3 +1,4 @@
+import type { ShopProfile } from "./story.ts";
 // مدل دامنه‌ی استودیو. اسم‌ها طبق GLOSSARY.md است.
 
 /** تعرفه‌ی کرایه‌ی یک دسته در یک روش خرید. مبالغ به تومان. */
@@ -126,6 +127,9 @@ export interface StudioStore {
   getProduct(id: number): StoredProduct | undefined;
   /** همه‌ی کالاها، جدیدترین اول. */
   listProducts(): StoredProduct[];
+  /** مشخصات صفحه‌ی فروش کاربر (اسم صفحه، آیدی، راه سفارش، شهر). */
+  getShop(): ShopProfile;
+  saveShop(shop: ShopProfile): void;
   /** قیمت یک کالای Trendyol در یک روز (کوروش)؛ قیمت دوباره‌ی همان روز جای قبلی را می‌گیرد. */
   recordPriceSeen(productKey: string, day: string, priceKurus: number): void;
   /** قیمت‌های دیده‌شده‌ی یک کالا، جدیدترین روز اول. */

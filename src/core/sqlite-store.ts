@@ -172,6 +172,31 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     listProducts() {
       return db.prepare("SELECT * FROM products ORDER BY saved_at DESC, id DESC").all().map(rowToProduct);
     },
+    getShop() {
+      const get = (k: string) => db.prepare("SELECT value FROM settings WHERE key = ?").get(k)?.value;
+      return {
+        pageName: String(get("shop_page_name") ?? ""),
+        instagram: String(get("shop_instagram") ?? ""),
+        contact: String(get("shop_contact") ?? ""),
+        city: String(get("shop_city") ?? ""),
+      };
+    },
+    saveShop(shop) {
+      const put = db.prepare(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      );
+      db.exec("BEGIN");
+      try {
+        put.run("shop_page_name", shop.pageName);
+        put.run("shop_instagram", shop.instagram);
+        put.run("shop_contact", shop.contact);
+        put.run("shop_city", shop.city);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
     recordPriceSeen(key, day, priceKurus) {
       db.prepare(
         `INSERT INTO price_seen (product_key, day, price_kurus) VALUES (?, ?, ?)

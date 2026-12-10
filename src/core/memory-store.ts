@@ -1,3 +1,4 @@
+import { emptyShop } from "./story.ts";
 import type { Category, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
 import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
 
@@ -11,6 +12,7 @@ export function createMemoryStore(): StudioStore {
   let products: StoredProduct[] = [];
   let nextId = 1;
   const seen = new Map<string, Map<string, number>>();
+  let shop = { ...emptyShop };
 
   return {
     getSettings: () => structuredClone(settings),
@@ -56,6 +58,10 @@ export function createMemoryStore(): StudioStore {
     getProduct: (id) => structuredClone(products.find((x) => x.id === id)),
     listProducts: () =>
       structuredClone(products).sort((a, b) => b.savedAt.localeCompare(a.savedAt) || b.id - a.id),
+    getShop: () => ({ ...shop }),
+    saveShop(next) {
+      shop = { ...next };
+    },
     recordPriceSeen(key, day, priceKurus) {
       if (!seen.has(key)) seen.set(key, new Map());
       seen.get(key)!.set(day, priceKurus);

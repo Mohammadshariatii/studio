@@ -12,6 +12,7 @@ import { UserError } from "./errors.ts";
 import { daysBetween, tehranDate } from "./dates.ts";
 import { capAtOriginal, priceSale, roundDownSalePrice, type MarginChoice } from "./pricing.ts";
 import { assessRoute, type Verdict } from "./verdict.ts";
+import type { ShopProfile } from "./story.ts";
 
 export interface StudioDeps {
   store: StudioStore;
@@ -257,6 +258,19 @@ export function createStudio({ store, clock }: StudioDeps) {
         throw new UserError(`دسته‌ی ناشناخته: ${categoryId}`);
       }
       store.saveCategoryMargin(categoryId, parseMargin(input.percent, input.fixedToman));
+    },
+
+    getShop: () => store.getShop(),
+
+    /** مشخصات صفحه؛ هر خانه تا ۶۰ نویسه، خالی یعنی روی استوری نیاید. */
+    saveShop(input: ShopProfile) {
+      const clean = (v: string) => (v ?? "").trim().slice(0, 60);
+      store.saveShop({
+        pageName: clean(input.pageName),
+        instagram: clean(input.instagram),
+        contact: clean(input.contact),
+        city: clean(input.city),
+      });
     },
 
     /**

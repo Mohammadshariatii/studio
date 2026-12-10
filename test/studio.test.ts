@@ -666,6 +666,18 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
 
   });
 
+  describe("مشخصات صفحه‌ی فروش (برای استوری)", () => {
+    it("اول خالی است؛ ذخیره و کوتاه می‌شود", () => {
+      const s = studio();
+      expect(s.getShop()).toEqual({ pageName: "", instagram: "", contact: "", city: "" });
+      s.saveShop({ pageName: "  ناز شاپ ", instagram: "@naz.shop", contact: "x".repeat(200), city: "مشهد" });
+      const shop = s.getShop();
+      expect(shop.pageName).toBe("ناز شاپ");
+      expect(shop.contact).toHaveLength(60);
+      expect(shop.city).toBe("مشهد");
+    });
+  });
+
   describe("سابقه‌ی قیمت هر کالا (برای تخفیف واقعی)", () => {
     const link = "https://www.trendyol.com/pierre-cardin/siyah-sweatshirt-p-1206491489?boutiqueId=61";
     const at = (iso: string) => () => new Date(iso);

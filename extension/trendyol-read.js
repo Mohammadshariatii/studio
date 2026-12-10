@@ -181,12 +181,13 @@
     const winnerPrices = [];
     const winnerOriginals = [];
     const attributes = {};
-    let title, brand, flash, facts, lowestDays;
+    let title, brand, flash, facts, lowestDays, image;
     const path = [];
 
     for (const state of pageStates(html)) {
       const product = state.product ?? state;
       title ??= nameOf(product.name) ?? product.name;
+      image ??= imageUrl(Array.isArray(product.images) ? product.images[0] : undefined);
       brand ??= nameOf(product.brand);
       const hierarchy = product.category?.hierarchy;
       if (typeof hierarchy === "string" && path.length === 0) {
@@ -230,6 +231,7 @@
       // صفحه‌ی فعلی «ProductGroup» است؛ قیمت رنگ‌های دیگر داخل hasVariant است و خوانده نمی‌شود.
       if (item["@type"] === "Product" || item["@type"] === "ProductGroup") {
         title ??= item.name;
+        image ??= imageUrl(Array.isArray(item.image?.contentUrl) ? item.image.contentUrl[0] : typeof item.image === "string" ? item.image : undefined);
         brand ??= nameOf(item.brand);
         const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
         const v = toNumber(offers?.price);
@@ -277,6 +279,7 @@
     }
     // قیمت موقت (Flaş) ممکن است تا موقع سفارش عوض شود.
     if (flash) result.flash = true;
+    if (image) result.image = image;
     const f = { ...(facts ?? {}), ...textFacts(text) };
     const bought = reviewSizes(html);
     if (bought) f.reviewSizes = bought;
@@ -390,6 +393,13 @@
     // با چند نظر محدود، شمارش معنی ندارد.
     if (total < 5) return undefined;
     return [...counts].map(([size, count]) => ({ size, count })).sort((a, b) => b.count - a.count).slice(0, 15);
+  }
+
+  /** عکس کالا روی CDN خود Trendyol؛ آدرس نسبی («/ty1/…») کامل می‌شود. */
+  function imageUrl(raw) {
+    if (typeof raw !== "string") return undefined;
+    const url = raw.startsWith("/") ? `https://cdn.dsmcdn.com${raw}` : raw;
+    return /^https:\/\/cdn\.dsmcdn\.com\/[^\s"'<>]+$/.test(url) ? url : undefined;
   }
 
   /** «Koyu Yeşil» و «koyu-yesil» هر دو → «koyuyesil». */

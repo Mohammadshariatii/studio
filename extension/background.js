@@ -55,6 +55,7 @@ chrome.action.onClicked.addListener(async (tab) => {
         if (result[k]) params.set(k, result[k]);
       }
       if (result.flash) params.set("flash", "1");
+      if (result.image) params.set("image", result.image);
       if (result.brand) params.set("brand", result.brand);
       // فروشنده، تقاضا، سایزها؛ استودیو از روی این‌ها نظر می‌دهد.
       if (result.facts) params.set("facts", JSON.stringify(result.facts));

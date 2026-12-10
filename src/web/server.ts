@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../core/similar.ts";
 import { bestSizes, parseProductFacts, productInsights } from "../core/insights.ts";
+import { buildStory } from "../core/story.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -87,6 +88,7 @@ const emptyValues: FormValues = {
   facts: "",
   brand: "",
   bestSizes: "",
+  image: "",
 };
 
 // آدرسی که افزونه با کالاهای یک صفحه (تا ۱۵۰ کارت) می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
@@ -198,6 +200,46 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       }
       res.writeHead(303, { location: "/settings?saved=1" }).end();
       return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/shop") {
+      const form = new URLSearchParams(await readBody(req));
+      studio.saveShop({
+        pageName: form.get("pageName") ?? "",
+        instagram: form.get("instagram") ?? "",
+        contact: form.get("contact") ?? "",
+        city: form.get("city") ?? "",
+      });
+      res.writeHead(303, { location: "/settings?saved=1#shop" }).end();
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/story") {
+      const values = readPriceForm(await readBody(req));
+      const priced = priceForm(values);
+      const route = priced.routes?.find((r) => r.sale);
+      if (!route?.sale) {
+        return sendPage(res, { ...baseState(), values, error: priced.error ?? "برای استوری اول قیمت فروش لازم است (کرایه‌ی این کالا استعلامی است)." });
+      }
+      const facts = parseProductFacts(values.facts || "{}");
+      // خط خورده فقط برای تخفیف واقعی: نظر استودیو «واقعی» است، یا سابقه ندارد و خودت تیک «تخفیف خورده» زده‌ای.
+      const discount = productInsights(facts, {
+        priceHistory: values.link ? studio.priceHistory(values.link) : [],
+        ...liraValue("sourcePrice", values.sourcePrice),
+        ...liraValue("originalPrice", values.originalPrice),
+      }).find((x) => x.topic === "discount");
+      const real = !!route.beforeDiscount && !!discount && (discount.tone === "good" || (discount.tone === "info" && values.discounted));
+      const story = buildStory({
+        brand: values.brand,
+        title: values.title,
+        categoryName: studio.listCategories().find((c) => c.id === values.categoryId)?.name,
+        salePrice: route.sale.salePrice,
+        ...(real ? { before: route.beforeDiscount! } : {}),
+        facts,
+        image: values.image,
+        shop: studio.getShop(),
+      });
+      return sendPage(res, { ...baseState(), page: "story", story });
     }
 
     if (req.method === "POST" && url.pathname === "/backup") {
@@ -375,6 +417,7 @@ function readPriceForm(body: string): FormValues {
     facts: form.get("facts") ?? "",
     brand: form.get("brand") ?? "",
     bestSizes: form.get("bestSizes") ?? "",
+    image: form.get("image") ?? "",
   };
 }
 
@@ -440,7 +483,7 @@ async function settingsState(phoneMessage?: PhoneAccessView["message"]): Promise
     ...(url ? { url, qrSvg: await QRCode.toString(url, { type: "svg", margin: 1 }) } : {}),
     ...(phoneMessage ? { message: phoneMessage } : {}),
   };
-  return { ...baseState(), page: "settings", phone };
+  return { ...baseState(), page: "settings", phone, shop: studio.getShop() };
 }
 
 /** آدرس مک روی وای‌فای خانه، مثل http://192.168.1.5:4173 */
