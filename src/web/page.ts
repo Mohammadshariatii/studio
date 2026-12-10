@@ -142,7 +142,7 @@ ${page === "login" ? "" : `<aside class="rail">
 ${body}
 </main>
 </div>
-${page === "main" ? `<script>${quickModeScript}</script><script>${similarFilterScript}</script>` : ""}
+${page === "main" ? `<script>${quickModeScript}</script><script>${similarFilterScript}</script><script>${sideTabsScript}</script>` : ""}
 </body>
 </html>`;
 }
@@ -245,8 +245,47 @@ h1 { font-size: 1.75rem; font-weight: 800; margin: 0; letter-spacing: -.01em; }
   main { padding: 32px 40px 48px; }
 }
 @media (min-width: 1100px) {
-  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; align-items: start; }
-  .workspace #results { position: sticky; top: 24px; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: start; }
+  .workspace .side { grid-column: 1 / -1; }
+}
+/* صفحه‌ی باریک‌تر: ترتیب فرم، قیمت، زبانه‌ها، بعد نرخ امروز. */
+@media (max-width: 1279px) {
+  .workspace .col-input { display: contents; }
+  .workspace .side { order: 3; }
+  .workspace #rates { order: 4; grid-column: 1 / -1; }
+}
+@media (max-width: 1099px) {
+  .workspace { display: flex; flex-direction: column; }
+}
+/* صفحه‌ی پهن: فرم راست، قیمت وسط، ستون زبانه‌دار چپ؛ هر ستون هم‌قد صفحه و بی‌نیاز از اسکرول کل صفحه. */
+@media (min-width: 1280px) {
+  .app { grid-template-columns: 200px 1fr; }
+  main { padding: 20px 24px 24px; }
+  .page-main main { max-width: none; }
+  .page-main .page-head { margin: 0 0 12px; }
+  .page-main h1 { font-size: 1.4rem; }
+  .workspace { grid-template-columns: minmax(290px, .85fr) minmax(330px, 1fr) minmax(360px, 1.15fr); gap: 16px; }
+  /* کل صفحه هم‌قد پنجره است؛ اگر ستونی بلندتر شد، فقط خودش اسکرول می‌خورد. */
+  .page-main main { height: 100vh; display: flex; flex-direction: column; }
+  .page-main .workspace { flex: 1; min-height: 0; align-items: stretch; }
+  .workspace .side { grid-column: auto; min-height: 0; margin: 0; }
+  .workspace .col-input, .workspace #results { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .workspace .col-input > :last-child, .workspace #results > :last-child { margin-bottom: 0; }
+  /* هنوز قیمتی حساب نشده (مثلاً صفحه‌ی جست‌وجو): ستون قیمت جا نمی‌گیرد و فهرست پهن‌تر می‌شود. */
+  .workspace:has(> #results:empty) { grid-template-columns: minmax(290px, .85fr) minmax(0, 2.15fr); }
+  .workspace > #results:empty { display: none; }
+  #price-form { padding: 16px; }
+  #price-form label { margin: 10px 0 4px; }
+  #price-form label:first-child { margin-top: 0; }
+  #price-form input, #price-form select { padding: 8px 12px; }
+  #price-form #sourcePrice { font-size: 1.4rem; padding: 6px 12px; }
+  #price-form .save-box { margin-top: 14px; padding-top: 12px; }
+  #price-form #save-product { margin-top: 10px; padding: 9px; }
+  .route { padding: 16px; }
+  .route .step { padding: 8px 12px; }
+  .route .verdict { padding: 10px 12px; }
+  .page-main main > .card { padding: 8px 14px; margin-bottom: 10px; font-size: .85rem; }
+  .page-main main > .card p, .page-main main > p.card { margin: 0; }
 }
 .page-login .app { display: block; }
 .page-login main { max-width: 420px; margin: 0 auto; padding-top: 12vh; }
@@ -361,6 +400,28 @@ summary { cursor: pointer; font-weight: 600; }
   .similar-nums { grid-column: 1 / -1; justify-items: start; text-align: start; grid-template-columns: repeat(2, auto); justify-content: space-between; }
   .similar-actions { grid-column: 1 / -1; justify-content: start; }
 }
+/* ستون چپ: زبانه‌ها */
+.side { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 16px; display: flex; flex-direction: column; overflow: hidden; }
+.side-tabs { display: none; }
+.js .side-tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); background: var(--canvas); }
+.side-tabs button { flex: 1 1 0; width: auto; margin: 0; padding: 8px 6px; border-radius: 10px; background: none; color: var(--muted); font-size: .88rem; font-weight: 700; white-space: nowrap; }
+.side-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
+.side-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side-body { overflow-y: auto; padding: 12px 14px; }
+.side .card { background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 16px; }
+.side .card:last-child { margin-bottom: 0; }
+.js .side .side-panel > .card:first-child > h2 { display: none; }
+.side-body { container-type: inline-size; }
+/* ستون باریک: عددها زیر اسم کالا می‌آیند؛ وقتی ستون پهن است (صفحه‌ی جست‌وجو)، کنار آن. */
+@container (max-width: 599px) {
+  .side .similar-row { grid-template-columns: auto minmax(0, 1fr); padding: 10px 12px; gap: 10px; }
+  .side .similar-nums { grid-column: 1 / -1; justify-items: start; text-align: start; grid-template-columns: repeat(2, auto); justify-content: space-between; }
+  .side .similar-actions { grid-column: 1 / -1; justify-content: start; }
+}
+.side .insight { padding: 8px 10px; }
+.side .similar-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.side .insight-detail { font-size: .85rem; }
+.margin-note { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); font-size: .85rem; }
 .post-line { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1.5px dashed var(--saffron); }
 .post-line s { opacity: .7; }
 .post-line.muted { color: var(--muted); border-color: var(--line); font-size: .85rem; }
@@ -417,12 +478,12 @@ summary { cursor: pointer; font-weight: 600; }
 function renderMain(state: PageState, options: string): string {
   const v = state.values;
   const more = Boolean(
-    v.weightKg || v.volumeMl || v.marginPercent || v.marginFixedToman || v.originalPrice,
+    v.weightKg || v.volumeMl || v.marginPercent || v.marginFixedToman,
   );
   return `${renderBackupBanner(state.backup)}${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
-${state.listing ? renderSimilar(state) : ""}
 <div class="workspace">
+<div class="col-input">
 <form id="price-form" method="post" action="/">
   <label for="sourcePrice">قیمت (لیر)</label>
   <input id="sourcePrice" name="sourcePrice" inputmode="decimal" required${state.listing ? "" : " autofocus"} autocomplete="off" value="${escapeHtml(v.sourcePrice)}" placeholder="قیمت سبد خرید">
@@ -433,7 +494,7 @@ ${state.listing ? renderSimilar(state) : ""}
   <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
 
   <details${more ? " open" : ""}>
-    <summary>بیشتر (وزن، حجم، قیمت قبل از تخفیف، سود دلخواه)</summary>
+    <summary>بیشتر: وزن، قبل از تخفیف، سود دلخواه</summary>
     <label for="originalPrice">قیمت قبل از تخفیف (لیر)</label>
     <input id="originalPrice" name="originalPrice" inputmode="decimal" value="${escapeHtml(v.originalPrice)}" placeholder="قیمت خط‌خورده؛ برای «قیمت قبل» در پست">
     <label for="weightKg">وزن (کیلو)</label>
@@ -466,12 +527,34 @@ ${state.listing ? renderSimilar(state) : ""}
 
   <button id="price-submit" type="submit">حساب کن</button>
 </form>
-<div id="results" aria-live="polite">${renderResults(state)}</div>
+<div id="rates">${state.rates.map(renderRateStatus).join("")}</div>
 </div>
-${renderInsights(state.insights)}
-${state.listing ? "" : renderSimilar(state)}
-${renderFind(state)}
-<div id="rates">${state.rates.map(renderRateStatus).join("")}</div>`;
+<div id="results" aria-live="polite">${renderResults(state)}</div>
+${renderSide(state)}
+</div>`;
+}
+
+/**
+ * ستون چپ: «درباره‌ی این کالا»، «کالای مشابه» و «حراج» در سه زبانه، تا بخش قیمت شلوغ نشود.
+ * بدون JavaScript زبانه‌ها پنهان‌اند و همه‌ی بخش‌ها زیر هم دیده می‌شوند.
+ */
+function renderSide(state: PageState): string {
+  const tabs: { id: string; label: string; body: string }[] = [];
+  if (state.insights?.length) tabs.push({ id: "insights", label: "درباره‌ی این کالا", body: renderInsights(state.insights) });
+  if (!state.listing && state.similar) {
+    tabs.push({ id: "similar", label: `کالای مشابه${state.similar.length ? ` (${tomanFormat.format(state.similar.length)})` : ""}`, body: renderSimilar(state) });
+  }
+  const sale = state.listing ? `${renderSimilar(state)}${renderFind(state)}` : renderFind(state);
+  tabs.push({ id: "sale", label: `حراج${state.listing && state.similar?.length ? ` (${tomanFormat.format(state.similar.length)})` : ""}`, body: sale });
+  const first = state.listing ? "sale" : tabs[0]!.id;
+  return `<aside class="side" aria-label="درباره‌ی کالا، کالای مشابه و حراج">
+<div class="side-tabs" role="tablist">${tabs
+    .map((t) => `<button type="button" role="tab" id="tab-${t.id}" aria-controls="panel-${t.id}" aria-selected="${t.id === first}">${t.label}</button>`)
+    .join("")}</div>
+<div class="side-body">${tabs
+    .map((t) => `<div class="side-panel" role="tabpanel" id="panel-${t.id}" aria-labelledby="tab-${t.id}">${t.body}</div>`)
+    .join("")}</div>
+</aside>`;
 }
 
 const VERDICT_CHIP: Record<SimilarOffer["verdict"]["level"], string> = {
@@ -673,6 +756,34 @@ export function renderResults(state: Pick<PageState, "routes" | "error" | "setti
 
 // حالت سریع: جواب هم‌زمان با تایپ، و یادآوری آخرین دسته روی همین دستگاه.
 // بدون JavaScript، فرم با دکمه‌ی «حساب کن» کار می‌کند.
+// زبانه‌های ستون چپ؛ کلید چپ و راست هم کار می‌کند (صفحه راست‌به‌چپ است).
+const sideTabsScript = `
+(() => {
+  const tabs = [...document.querySelectorAll(".side [role=tab]")];
+  if (!tabs.length) return;
+  const show = (tab) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+    }
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => show(t));
+    t.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const next = tabs[(i + d + tabs.length) % tabs.length];
+      show(next);
+      next.focus();
+    });
+  });
+  show(tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0]);
+})();
+`;
+
 const quickModeScript = `
 (() => {
   const form = document.getElementById("price-form");
@@ -960,6 +1071,29 @@ function renderMargin(m: AppliedMargin, settings: PricingSettings): string {
     : text;
 }
 
+/**
+ * وقتی کاربر سود دلخواه نوشته: قیمت فروش به پله‌ی ۴۹۰/۹۹۰ هزار گرد می‌شود، پس چند درصد پشت سر هم
+ * یک قیمت می‌دهند. این‌جا گفته می‌شود سود واقعی چقدر شد و از چند درصد قیمت بالا می‌رود.
+ */
+function renderMarginNote(sale: NonNullable<RoutePricing["sale"]>, settings: PricingSettings): string {
+  const m = sale.margin;
+  if (m.source !== "product") return "";
+  const asked = [m.percentBp ? `${bpToPercent(m.percentBp)}٪` : "", m.fixedToman ? `${tomanFormat.format(m.fixedToman)} تومان` : ""]
+    .filter(Boolean)
+    .join(" + ");
+  if (sale.cappedAtOriginal) {
+    return `<p class="margin-note">قیمت به سقف قیمت بدون تخفیف رسید؛ سود بیشتر از این قیمت را بالا نمی‌برد.</p>`;
+  }
+  const real = Math.round((sale.profit / sale.landedCost) * 100);
+  const step = settings.saleRounding === "990" ? "۹۹۰ هزار" : "۴۹۰ یا ۹۹۰ هزار";
+  if (!m.percentBp) {
+    return `<p class="margin-note">سود دلخواه تو: ${asked}. قیمت به ${step} گرد شد و سود واقعی ${tomanFormat.format(sale.profit)} تومان (${tomanFormat.format(real)}٪) است؛ تا همین مبلغ قیمت عوض نمی‌شود. برای قیمت بالاتر، بیشتر بنویس.</p>`;
+  }
+  // تا این درصد (یک رقم اعشار، رو به پایین)، قیمت فروش همین است.
+  const keep = decimalFormat.format(Math.floor(((sale.salePrice - sale.landedCost - m.fixedToman) / sale.landedCost) * 1000) / 10);
+  return `<p class="margin-note">سود دلخواه تو: ${asked}. قیمت به ${step} گرد شد؛ هر درصدی تا ${keep}٪ همین قیمت را می‌دهد. برای قیمت بالاتر، بیش از ${keep}٪ بنویس.</p>`;
+}
+
 function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const rows: [string, string][] = [
     [
@@ -1008,13 +1142,14 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   </div>
   ${r.beforeDiscount ? `<p class="post-line">برای پست: <s>${money(r.beforeDiscount.price)}</s> ← <b>${money(sale.salePrice)}</b>، <b>${tomanFormat.format(r.beforeDiscount.percentOff)}٪ آف</b></p>` : r.originalGoodsToman !== null ? `<p class="post-line muted">برای پست: آف واقعی کمتر از ۵٪ است؛ ارزش گفتن به‌عنوان حراج ندارد.</p>` : ""}`
     : "";
+  const marginNote = sale ? renderMarginNote(sale, settings) : "";
   const v = r.verdict;
   const verdict = `<section class="verdict verdict-${v.level}" aria-label="ارزش سفارش دارد؟">
     <p class="verdict-q">ارزش سفارش دارد؟</p>
     <p class="verdict-title">${escapeHtml(v.title)}</p>
     <ul>${v.reasons.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
   </section>`;
-  const hero = ladder + stats + verdict;
+  const hero = ladder + stats + marginNote + verdict;
   return `<section class="card route">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
