@@ -181,13 +181,14 @@
     const winnerPrices = [];
     const winnerOriginals = [];
     const attributes = {};
-    let title, brand, flash, facts, lowestDays, image;
+    let title, brand, flash, facts, lowestDays;
+    const images = [];
     const path = [];
 
     for (const state of pageStates(html)) {
       const product = state.product ?? state;
       title ??= nameOf(product.name) ?? product.name;
-      image ??= imageUrl(Array.isArray(product.images) ? product.images[0] : undefined);
+      if (!images.length && Array.isArray(product.images)) images.push(...product.images.map(imageUrl).filter(Boolean));
       brand ??= nameOf(product.brand);
       const hierarchy = product.category?.hierarchy;
       if (typeof hierarchy === "string" && path.length === 0) {
@@ -231,7 +232,10 @@
       // صفحه‌ی فعلی «ProductGroup» است؛ قیمت رنگ‌های دیگر داخل hasVariant است و خوانده نمی‌شود.
       if (item["@type"] === "Product" || item["@type"] === "ProductGroup") {
         title ??= item.name;
-        image ??= imageUrl(Array.isArray(item.image?.contentUrl) ? item.image.contentUrl[0] : typeof item.image === "string" ? item.image : undefined);
+        if (!images.length) {
+          const list = Array.isArray(item.image?.contentUrl) ? item.image.contentUrl : [item.image];
+          images.push(...list.map(imageUrl).filter(Boolean));
+        }
         brand ??= nameOf(item.brand);
         const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
         const v = toNumber(offers?.price);
@@ -279,7 +283,8 @@
     }
     // قیمت موقت (Flaş) ممکن است تا موقع سفارش عوض شود.
     if (flash) result.flash = true;
-    if (image) result.image = image;
+    // عکس‌های کالا (برای استوری؛ عکس توی پا معمولاً یکی از بعدی‌هاست).
+    if (images.length) result.images = [...new Set(images)].slice(0, 8);
     const f = { ...(facts ?? {}), ...textFacts(text) };
     const bought = reviewSizes(html);
     if (bought) f.reviewSizes = bought;

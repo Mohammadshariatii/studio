@@ -88,7 +88,7 @@ const emptyValues: FormValues = {
   facts: "",
   brand: "",
   bestSizes: "",
-  image: "",
+  images: "",
 };
 
 // آدرسی که افزونه با کالاهای یک صفحه (تا ۱۵۰ کارت) می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
@@ -236,7 +236,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
         salePrice: route.sale.salePrice,
         ...(real ? { before: route.beforeDiscount! } : {}),
         facts,
-        image: values.image,
+        images: values.images.split(/\s+/).filter(Boolean),
         shop: studio.getShop(),
       });
       return sendPage(res, { ...baseState(), page: "story", story });
@@ -417,7 +417,7 @@ function readPriceForm(body: string): FormValues {
     facts: form.get("facts") ?? "",
     brand: form.get("brand") ?? "",
     bestSizes: form.get("bestSizes") ?? "",
-    image: form.get("image") ?? "",
+    images: form.get("images") ?? form.get("image") ?? "",
   };
 }
 

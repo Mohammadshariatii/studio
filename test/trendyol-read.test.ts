@@ -12,7 +12,7 @@ interface TrendyolRead {
   volumeMl?: string;
   originalPrice?: string;
   flash?: boolean;
-  image?: string;
+  images?: string[];
   facts?: Record<string, unknown>;
 }
 const { readTrendyol } = (
@@ -491,10 +491,10 @@ describe("برچسب «پایین‌ترین قیمت چند روز» خود Tre
 
 describe("عکس اصلی کالا (برای استوری)", () => {
   it("از داده‌ی صفحه یا ProductGroup", () => {
-    expect(readTrendyol(colorsHtml, "").image).toBe(
-      "https://cdn.dsmcdn.com/ty1965/prod/QC_PREP/20260929/11/beac0a29-88d3-3c34-bba7-ddc2dc014ff3/1_org_zoom.jpg",
-    );
-    const page = `<script>window["__envoy__SHARED_PROPS"]=${JSON.stringify({ product: { name: "X", images: ["/ty1/prod/a.jpg"] } })}</script>`;
-    expect(readTrendyol(page, "").image).toBe("https://cdn.dsmcdn.com/ty1/prod/a.jpg");
+    const real = readTrendyol(colorsHtml, "").images!;
+    expect(real[0]).toBe("https://cdn.dsmcdn.com/ty1965/prod/QC_PREP/20260929/11/beac0a29-88d3-3c34-bba7-ddc2dc014ff3/1_org_zoom.jpg");
+    expect(real).toHaveLength(7);
+    const page = `<script>window["__envoy__SHARED_PROPS"]=${JSON.stringify({ product: { name: "X", images: ["/ty1/prod/a.jpg", "/ty1/prod/b.jpg"] } })}</script>`;
+    expect(readTrendyol(page, "").images).toEqual(["https://cdn.dsmcdn.com/ty1/prod/a.jpg", "https://cdn.dsmcdn.com/ty1/prod/b.jpg"]);
   });
 });
