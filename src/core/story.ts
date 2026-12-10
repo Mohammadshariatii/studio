@@ -42,12 +42,23 @@ export interface Story {
   footer: string[];
   pageName: string;
   images: string[];
+  /** همان متن‌ها به انگلیسی، برای تم «مینیمال انگلیسی». */
+  en: {
+    salePrice: string;
+    before?: { price: string; percentOff: string };
+    ask: string;
+    delivery: string;
+    details: string[];
+  };
   /** سه نمونه کپشن اینستاگرام؛ کاربر یکی را انتخاب و ویرایش می‌کند. */
   captions: { label: string; text: string }[];
   telegram: string;
 }
 
 const fa = new Intl.NumberFormat("fa-IR");
+const en = new Intl.NumberFormat("en-US");
+
+const FIT_EN = { large: "Runs small · Size up", small: "Runs large · Size down", true: "True to size" } as const;
 
 /** عنوان کوتاه: بدون برند اول عنوان و بدون کد کالا در آخر («50333998-VR046»). */
 function shortName(title: string, brand: string): string {
@@ -136,6 +147,13 @@ export function buildStory(input: StoryInput): Story {
     footer,
     pageName: shop.pageName,
     images,
+    en: {
+      salePrice: en.format(input.salePrice),
+      ...(input.before ? { before: { price: en.format(input.before.price), percentOff: String(input.before.percentOff) } } : {}),
+      ask: "DM for stock, sizes & colors",
+      delivery: "Final price · Shipping included",
+      details: [input.facts.fit && FIT_EN[input.facts.fit], cut].filter((x): x is string => !!x),
+    },
     captions,
     telegram,
   };

@@ -439,9 +439,15 @@ summary { cursor: pointer; font-weight: 600; }
 .story-preview { display: flex; justify-content: center; }
 #story-canvas { width: min(100%, 420px); height: auto; aspect-ratio: 9 / 16; border-radius: 18px; box-shadow: 0 10px 40px rgba(53, 58, 107, .15); background: #eef0fb; }
 .story-side .card { padding: 16px; margin-bottom: 12px; }
-.story-layouts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 12px; background: var(--canvas); margin-bottom: 12px; }
-.story-layouts button { margin: 0; padding: 8px; background: none; color: var(--muted); }
-.story-layouts button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
+.control-label { margin: 0 0 4px; font-size: .85rem; font-weight: 700; color: var(--muted); }
+.story-layouts, .story-themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px; border-radius: 12px; background: var(--canvas); margin-bottom: 10px; }
+.story-layouts button, .story-themes button { margin: 0; padding: 7px 4px; background: none; color: var(--muted); font-size: .82rem; line-height: 1.4; }
+.story-themes button { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); }
+.story-layouts button[aria-checked="true"], .story-themes button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
+.bg-row { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.bg-row label { margin: 0; }
+.bg-row input[type="color"] { width: 44px; height: 32px; padding: 2px; border-radius: 8px; }
 .photo-strip { border: 0; padding: 0; margin: 0 0 10px; }
 .photo-strip[hidden] { display: none; }
 .photo-strip legend { font-size: .85rem; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
@@ -1256,9 +1262,28 @@ function renderStory(s: Story): string {
 </div>
 <div class="story-side">
   <section class="card">
-    <div class="story-layouts" role="radiogroup" aria-label="قالب">
+    <p class="control-label" id="theme-l">تم</p>
+    <div class="story-themes" role="radiogroup" aria-labelledby="theme-l">
+      ${[
+        ["soft", "نرم", "linear-gradient(#EEF0FB,#FBEFF4)"],
+        ["navy", "سرمه‌ای", "linear-gradient(#1F2547,#2B3264)"],
+        ["dark", "تیره و طلایی", "#17171A"],
+        ["minimal", "مینیمال انگلیسی", "#FFFFFF"],
+      ]
+        .map(([id, label, bg], i) => `<button type="button" role="radio" aria-checked="${i === 0}" data-theme="${id}"><span class="swatch" style="background:${bg}"></span>${label}</button>`)
+        .join("")}
+    </div>
+    <p class="control-label" id="layout-l">چیدمان</p>
+    <div class="story-layouts" role="radiogroup" aria-labelledby="layout-l">
       <button type="button" role="radio" aria-checked="true" data-layout="one">یک عکس</button>
       <button type="button" role="radio" aria-checked="false" data-layout="two">دو عکس</button>
+      <button type="button" role="radio" aria-checked="false" data-layout="full">تمام‌قد</button>
+      <button type="button" role="radio" aria-checked="false" data-layout="overlay">متن روی عکس</button>
+    </div>
+    <div class="bg-row">
+      <label for="story-bg">رنگ پس‌زمینه</label>
+      <input type="color" id="story-bg" value="#EEF0FB">
+      <button type="button" id="story-bg-reset" class="link-button">رنگ خود تم</button>
     </div>
     ${s.images.length ? strip(1, "عکس اصلی") + strip(2, "عکس دوم") : ""}
     <p class="muted" id="story-status">در حال ساختن…</p>
@@ -1289,35 +1314,250 @@ const storyScript = `
   const ctx = canvas.getContext("2d");
   const status = document.getElementById("story-status");
   const W = 1080, H = 1920;
-  const C = { top: "#EEF0FB", bottom: "#FBEFF4", card: "#FFFFFF", ink: "#353A6B", muted: "#8E90B2", soft: "#F7CB7E", rose: "#EE93AC", line: "#E3E4F3" };
-  const F = (w, px) => w + " " + px + "px Vazirmatn, system-ui, sans-serif";
+  const FA = (w, px) => w + " " + px + "px Vazirmatn, system-ui, sans-serif";
+  // متن فارسی وسط تم انگلیسی (اسم صفحه، «تلگرام») با Vazirmatn کشیده می‌شود.
+  const SANS = (w, px) => w + " " + px + "px 'Avenir Next', 'Helvetica Neue', Helvetica, Arial, sans-serif";
+  const SERIF = (w, px) => w + " " + px + "px Didot, 'Bodoni 72', 'Playfair Display', Georgia, serif";
+  // متن فارسی وسط تم انگلیسی (اسم صفحه، «تلگرام»): فونت فارسی و بدون فاصله‌ی حروف، وگرنه حروف از هم جدا می‌شوند.
+  const PERSIAN = /[\u0600-\u06FF]/;
+  const enFont = (str, font, w, px) => (PERSIAN.test(str) ? FA(w, px) : font(w, px));
+  const enTrack = (str, track) => (PERSIAN.test(str) ? 0 : track);
   const LATIN = (w, px) => w + " " + px + "px system-ui, -apple-system, sans-serif";
-  let layout = "one";
+  // تم‌ها: رنگ، شکل قاب و شکل قیمت. «مینیمال» کلاً انگلیسی است.
+  const THEMES = {
+    soft: { bg: ["#EEF0FB", "#FBEFF4"], blobs: true, ink: "#353A6B", muted: "#8E90B2", accent: "#F7CB7E", card: "#FFFFFF", chip: "rgba(255,255,255,.85)", chipLine: "#E3E4F3", badge: "#EE93AC", badgeInk: "#FFFFFF", radius: 48, shadow: "rgba(53,58,107,.16)", price: "card", lang: "fa" },
+    navy: { bg: ["#1F2547", "#2E3568"], ink: "#FFFFFF", muted: "#B9BEDF", accent: "#F7C46C", card: "#2A3060", chip: "rgba(255,255,255,.08)", chipLine: "rgba(255,255,255,.28)", badge: "#F7C46C", badgeInk: "#1F2547", radius: 40, shadow: "rgba(0,0,0,.35)", price: "pill", lang: "fa" },
+    dark: { bg: ["#16161A", "#1E1E23"], ink: "#F3F3F5", muted: "#9C9CA6", accent: "#C9A86A", card: "#26262C", chip: "rgba(255,255,255,0)", chipLine: "#4A4A52", badge: "#C9A86A", badgeInk: "#16161A", radius: 22, shadow: "rgba(0,0,0,.5)", price: "line", lang: "fa" },
+    minimal: { bg: ["#FFFFFF", "#FFFFFF"], ink: "#111111", muted: "#8C8C8C", accent: "#111111", card: "#F3F3F3", chip: "rgba(0,0,0,0)", chipLine: "#111111", badge: "#111111", badgeInk: "#FFFFFF", radius: 0, shadow: null, price: "plain", lang: "en" },
+  };
+  let themeId = "soft", layout = "one", customBg = null;
   const chosen = [S.images[0] || null, S.images[1] || S.images[0] || null];
   const cache = new Map();
   const photos = [null, null];
 
-  const round = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
-  const text = (t, x, y, font, color, dir) => { ctx.font = font; ctx.fillStyle = color; ctx.direction = dir || "rtl"; ctx.textAlign = "center"; ctx.fillText(t, x, y); };
-  const fit = (t, font, px, maxW) => { let s = px; ctx.font = font(s); while (s > 18 && ctx.measureText(t).width > maxW) { s -= 2; ctx.font = font(s); } return font(s); };
-  const isolate = (t) => t.replace(/[@A-Za-z0-9._+-]+/g, (m) => "\\u2066" + m + "\\u2069");
-
-  // عکس دقیقاً به اندازه‌ی خودش (بدون قاب سفید اضافه) در جعبه‌ی داده‌شده، وسط‌چین. جای واقعی عکس را برمی‌گرداند.
+  const theme = () => {
+    const t = { ...THEMES[themeId] };
+    if (customBg) { t.bg = [customBg, customBg]; t.blobs = false; }
+    if (layout === "overlay") Object.assign(t, { ink: "#FFFFFF", muted: "rgba(255,255,255,.82)", chip: "rgba(255,255,255,.14)", chipLine: "rgba(255,255,255,.45)" });
+    return t;
+  };
+  const round = (x, y, w, h, r) => { ctx.beginPath(); if (r) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); };
+  const spacing = (px) => { if ("letterSpacing" in ctx) ctx.letterSpacing = px + "px"; };
+  const text = (t, x, y, font, color, dir, track) => {
+    ctx.font = font; ctx.fillStyle = color; ctx.direction = dir || "rtl"; ctx.textAlign = "center"; spacing(track || 0);
+    ctx.fillText(t, x, y); spacing(0);
+  };
+  const width = (t, font, track) => { ctx.font = font; spacing(track || 0); const w = ctx.measureText(t).width; spacing(0); return w; };
+  const fit = (t, font, px, maxW, track) => { let s = px; while (s > 18 && width(t, font(s), track) > maxW) s -= 2; return font(s); };
+  const isolate = (t) => t.replace(/[@A-Za-z0-9._+&·-]+(?: [@A-Za-z0-9._+&·-]+)*/g, (m) => "\\u2066" + m + "\\u2069");
   const aspectOf = (ph) => (ph ? ph.sw / ph.sh : 2 / 3);
-  function photoCard(ph, bx, by, bw, bh, r) {
-    const aspect = aspectOf(ph);
-    const w = Math.min(bw, bh * aspect), h = w / aspect;
-    const x = bx + (bw - w) / 2, y = by;
-    ctx.save(); ctx.shadowColor = "rgba(53,58,107,.16)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 16;
-    round(x, y, w, h, r); ctx.fillStyle = C.card; ctx.fill(); ctx.restore();
-    ctx.save(); round(x, y, w, h, r); ctx.clip();
-    if (ph) ctx.drawImage(ph.img, ph.sx, ph.sy, ph.sw, ph.sh, x, y, w, h);
-    else { ctx.fillStyle = "#F3F4FB"; ctx.fillRect(x, y, w, h); text("عکس کالا", x + w / 2, y + h / 2, F(600, 40), C.muted); }
-    ctx.restore();
+
+  // عکس به اندازه‌ی خودش در جعبه، وسط‌چین؛ جای واقعی را برمی‌گرداند.
+  function photoCard(ph, bx, by, bw, bh, t) {
+    const a = aspectOf(ph);
+    const w = Math.min(bw, bh * a), h = w / a, x = bx + (bw - w) / 2, y = by;
+    if (t.shadow) { ctx.save(); ctx.shadowColor = t.shadow; ctx.shadowBlur = 44; ctx.shadowOffsetY = 16; round(x, y, w, h, t.radius); ctx.fillStyle = t.card; ctx.fill(); ctx.restore(); }
+    ctx.save(); round(x, y, w, h, t.radius); ctx.clip(); paint(ph, x, y, w, h, t); ctx.restore();
     return { x, y, w, h };
   }
+  // پر کردن یک مستطیل با عکس (برش از وسط)، برای چیدمان تمام‌قد و متن روی عکس.
+  function cover(ph, x, y, w, h, t) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); paint(ph, x, y, w, h, t, true); ctx.restore();
+  }
+  function paint(ph, x, y, w, h, t, crop) {
+    if (!ph) { ctx.fillStyle = t.card; ctx.fillRect(x, y, w, h); text(t.lang === "en" ? "PHOTO" : "عکس کالا", x + w / 2, y + h / 2, t.lang === "en" ? SANS(500, 34) : FA(600, 40), t.muted, "rtl", t.lang === "en" ? 6 : 0); return; }
+    let { sx, sy, sw, sh } = ph;
+    if (crop) {
+      const want = w / h;
+      if (sw / sh > want) { const nw = sh * want; sx += (sw - nw) / 2; sw = nw; } else { const nh = sw / want; sy += (sh - nh) / 2; sh = nh; }
+    }
+    ctx.drawImage(ph.img, sx, sy, sw, sh, x, y, w, h);
+  }
 
-  // حاشیه‌ی سفیدِ خالیِ دور عکس (پس‌زمینه‌ی عکس‌های Trendyol) بریده می‌شود؛ اگر مرورگر اجازه ندهد، عکس کامل می‌ماند.
+  function badge(x, y, t) {
+    if (!S.before || t.lang === "en") return;
+    ctx.fillStyle = t.badge; ctx.beginPath(); ctx.arc(x, y, 96, 0, 7); ctx.fill();
+    text(S.before.percentOff + "٪", x, y + 10, FA(900, 62), t.badgeInk);
+    text("تخفیف", x, y + 52, FA(700, 28), t.badgeInk);
+  }
+
+  // برچسب‌های کوچک، وسط‌چین، در صورت نیاز چند خط. dry فقط ارتفاع را می‌دهد.
+  function chips(items, y, t, dry) {
+    if (!items.length) return y;
+    const en = t.lang === "en";
+    const h = en ? 58 : 64, gap = 14, maxW = 960, font = en ? SANS(600, 24) : FA(600, 32), track = en ? 3 : 0;
+    const sized = items.map((label) => ({ label, w: width(label, font, track) + (en ? 48 : 52) }));
+    const rows = [[]]; let rowW = 0;
+    for (const c of sized) {
+      if (rows[rows.length - 1].length && rowW + gap + c.w > maxW) { rows.push([]); rowW = 0; }
+      rows[rows.length - 1].push(c); rowW += (rowW ? gap : 0) + c.w;
+    }
+    if (dry) return y + rows.length * (h + 14);
+    for (const row of rows) {
+      const total = row.reduce((a, c) => a + c.w, 0) + gap * (row.length - 1);
+      let x = W / 2 + (en ? -total / 2 : total / 2);
+      for (const c of row) {
+        if (!en) x -= c.w;
+        round(x, y, c.w, h, en ? 0 : h / 2); ctx.fillStyle = t.chip; ctx.fill(); ctx.strokeStyle = t.chipLine; ctx.lineWidth = en ? 1.5 : 2; ctx.stroke();
+        text(c.label, x + c.w / 2, y + (en ? 38 : 43), font, t.ink, en ? "ltr" : "rtl", track);
+        x += en ? c.w + gap : -gap;
+      }
+      y += h + 14;
+    }
+    return y;
+  }
+
+  // نام، برچسب‌ها، قیمت و خط تحویل. dry فقط ارتفاع را می‌دهد.
+  function textBlock(y, t, dry) {
+    const en = t.lang === "en";
+    const L = en ? S.en : S;
+    const start = y;
+    if (en && S.en.before) { if (!dry) text(S.en.before.percentOff + "% OFF", W / 2, y + 26, SANS(700, 26), t.ink, "ltr", 8); y += 64; }
+    if (S.brand) {
+      if (!dry) en ? text(S.brand.toUpperCase(), W / 2, y + 60, fit(S.brand.toUpperCase(), (s) => SERIF(400, s), 84, 940, 6), t.ink, "ltr", 6)
+                   : text(S.brand, W / 2, y + 48, fit(S.brand, (s) => FA(800, s), 56, 940), t.ink, "ltr");
+      y += en ? 84 : 60;
+    }
+    if (S.name) { if (!dry) text(S.name, W / 2, y + 30, fit(S.name, (s) => (en ? SANS(400, s) : FA(500, s)), 34, 940, en ? 1 : 0), t.muted, "ltr", en ? 1 : 0); y += 50; }
+    if (en && !dry) { ctx.fillStyle = t.ink; ctx.fillRect(W / 2 - 40, y + 4, 80, 2); }
+    if (en) y += 30;
+    const items = [L.ask, ...(layout === "one" ? L.details.slice(0, 1) : L.details)].map((x) => (en ? x.toUpperCase() : isolate(x)));
+    y = chips(items, y + 10, t, dry) + 16;
+    if (L.before) {
+      const was = en ? L.before.price + " TOMAN" : "قبلاً " + L.before.price + " تومان";
+      const f = en ? SANS(400, 32) : FA(500, 36);
+      if (!dry) {
+        text(was, W / 2, y + 34, f, t.muted, en ? "ltr" : "rtl", en ? 2 : 0);
+        const ww = width(was, f, en ? 2 : 0);
+        ctx.strokeStyle = en ? t.ink : t.badge; ctx.lineWidth = en ? 2 : 4;
+        ctx.beginPath(); ctx.moveTo(W / 2 - ww / 2, y + 22); ctx.lineTo(W / 2 + ww / 2, y + 22); ctx.stroke();
+      }
+      y += 56;
+    }
+    y = price(y, t, dry);
+    if (!dry) text(L.delivery, W / 2, y + 30, en ? SANS(500, 26) : FA(600, 32), t.ink, en ? "ltr" : "rtl", en ? 4 : 0);
+    y += 56;
+    return dry ? y - start : y;
+  }
+
+  function price(y, t, dry) {
+    const en = t.lang === "en";
+    const num = en ? S.en.salePrice : S.salePrice;
+    const unit = en ? "TOMAN" : "تومان";
+    const pf = en ? fit(num, (s) => SANS(500, s), 104, 700, 2) : fit(num, (s) => FA(900, s), 96, 640);
+    const uf = en ? SANS(600, 28) : FA(700, 40);
+    const pw = width(num, pf, en ? 2 : 0), uw = width(unit, uf, en ? 6 : 0);
+    const h = 150, gapU = 18;
+    if (dry) return y + h + 16;
+    const total = pw + gapU + uw;
+    if (t.price === "card" || t.price === "pill") {
+      const cw = Math.min(960, total + 150);
+      const pill = t.price === "pill";
+      ctx.save(); if (t.shadow) { ctx.shadowColor = t.shadow; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12; }
+      round(W / 2 - cw / 2, y, cw, h, pill ? h / 2 : 44); ctx.fillStyle = pill ? t.accent : "#FFFFFF"; ctx.fill(); ctx.restore();
+      if (!pill) { ctx.save(); round(W / 2 - cw / 2, y, cw, h, 44); ctx.clip(); ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - cw / 2, y + h - 10, cw, 10); ctx.restore(); }
+      var numColor = pill ? "#1F2547" : "#353A6B", unitColor = pill ? "rgba(31,37,71,.7)" : "#8E90B2";
+    } else if (t.price === "line") {
+      ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - total / 2, y + h - 18, total, 3);
+      var numColor = t.ink, unitColor = t.accent;
+    } else {
+      var numColor = t.ink, unitColor = t.muted;
+    }
+    // عدد و واحد کنار هم، وسط‌چین (فارسی: عدد سمت راست؛ انگلیسی: عدد سمت چپ).
+    ctx.direction = en ? "ltr" : "rtl";
+    if (en) {
+      const x0 = W / 2 - total / 2;
+      ctx.textAlign = "left"; ctx.font = pf; ctx.fillStyle = numColor; spacing(2); ctx.fillText(num, x0, y + 108);
+      ctx.font = uf; ctx.fillStyle = unitColor; spacing(6); ctx.fillText(unit, x0 + pw + gapU, y + 104); spacing(0);
+    } else {
+      const x0 = W / 2 + total / 2;
+      ctx.textAlign = "right"; ctx.font = pf; ctx.fillStyle = numColor; ctx.fillText(num, x0, y + 104);
+      ctx.textAlign = "left"; ctx.font = uf; ctx.fillStyle = unitColor; ctx.fillText(unit, x0 - pw - gapU - uw, y + 100);
+    }
+    ctx.textAlign = "center";
+    return y + h + 16;
+  }
+
+  function background(t) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, t.bg[0]); g.addColorStop(1, t.bg[1]);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (t.blobs) {
+      ctx.fillStyle = "rgba(247,203,126,.16)"; ctx.beginPath(); ctx.arc(990, 110, 220, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(238,147,172,.13)"; ctx.beginPath(); ctx.arc(70, 1800, 260, 0, 7); ctx.fill();
+    }
+  }
+
+  function header(t, y, onPhoto) {
+    if (!S.pageName) return;
+    const en = t.lang === "en";
+    const name = en ? S.pageName.toUpperCase() : S.pageName;
+    const f = en ? enFont(name, SANS, 600, 32) : FA(800, 40);
+    const track = en ? enTrack(name, 8) : 0;
+    const dir = PERSIAN.test(name) ? "rtl" : "ltr";
+    if (onPhoto) {
+      const w = width(name, f, track) + 60;
+      round(W / 2 - w / 2, y - 48, w, 70, 35); ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fill();
+      text(name, W / 2, y, f, "#FFFFFF", dir, track);
+    } else text(name, W / 2, y, f, t.ink, dir, track);
+  }
+
+  function footer(t, light) {
+    if (!S.footer.length) return;
+    const en = t.lang === "en";
+    const line = S.footer.map(isolate).join("   ·   ");
+    const track = en ? enTrack(line, 2) : 0;
+    text(line, W / 2, H - 56, fit(line, (s) => (en ? enFont(line, SANS, 500, s) : FA(600, s)), en ? 28 : 32, 960, track), light ? "#FFFFFF" : t.ink, "rtl", track);
+  }
+
+  function draw() {
+    const t = theme();
+    background(t);
+    const used = textBlock(0, t, true);
+    const bottom = S.footer.length ? H - 120 : H - 60;
+    if (layout === "overlay") {
+      cover(photos[0], 0, 0, W, H, t);
+      const g = ctx.createLinearGradient(0, H * 0.4, 0, H);
+      g.addColorStop(0, "rgba(10,10,20,0)"); g.addColorStop(0.45, "rgba(10,10,20,.55)"); g.addColorStop(1, "rgba(10,10,20,.85)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      header(t, 110, true);
+      badge(150, 260, t);
+      textBlock(bottom - used, t);
+      footer(t, true);
+      return;
+    }
+    if (layout === "full") {
+      const photoH = Math.max(820, bottom - used - 60);
+      cover(photos[0], 0, 0, W, photoH, t);
+      header(t, 110, true);
+      badge(150, 260, t);
+      textBlock(photoH + Math.max(30, (bottom - photoH - used) / 2), t);
+      footer(t);
+      return;
+    }
+    const top = S.pageName ? 130 : 100;
+    header(t, 92);
+    const GAP = 70, STAGGER = 40;
+    const room = bottom - top - GAP - used;
+    const hOne = Math.min(room, 1120, 840 / aspectOf(photos[0]));
+    const hA = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[0]));
+    const hB = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[1]));
+    const photoH = layout === "one" ? hOne : Math.max(hA, hB) + STAGGER;
+    const start = top + Math.max(0, (bottom - top - (photoH + GAP + used)) / 2);
+    if (layout === "one") {
+      const a = photoCard(photos[0], 0, start, W, hOne, t);
+      badge(a.x + 30, a.y + 30, t);
+    } else {
+      const mid = start + (photoH - STAGGER) / 2;
+      const a = photoCard(photos[0], 40, mid - hA / 2, 490, hA, t);
+      photoCard(photos[1], 550, mid - hB / 2 + STAGGER, 490, hB, t);
+      badge(a.x + 30, a.y + 30, t);
+    }
+    textBlock(start + photoH + GAP, t);
+    footer(t);
+  }
+
+  // حاشیه‌ی سفیدِ خالیِ دور عکس بریده می‌شود؛ اگر مرورگر اجازه ندهد، عکس کامل می‌ماند.
   function trim(img) {
     const full = { img, sx: 0, sy: 0, sw: img.width, sh: img.height };
     try {
@@ -1343,111 +1583,6 @@ const storyScript = `
     }
   }
 
-  function badge(x, y) {
-    if (!S.before) return;
-    ctx.fillStyle = C.rose; ctx.beginPath(); ctx.arc(x, y, 96, 0, 7); ctx.fill();
-    text(S.before.percentOff + "٪", x, y + 10, F(900, 62), "#fff");
-    text("تخفیف", x, y + 52, F(700, 28), "#fff");
-  }
-
-  // ردیف برچسب‌های کوچک (سایز و مشخصات)، وسط‌چین، در صورت نیاز دو خط. با dry فقط ارتفاع را می‌دهد.
-  function chips(items, y, dry) {
-    if (!items.length) return y;
-    const h = 64, gap = 14, maxW = 960;
-    const sized = items.map((t) => { ctx.font = t.latin ? LATIN(700, 32) : F(600, 32); return { ...t, w: ctx.measureText(t.label).width + 52 }; });
-    const rows = [[]]; let rowW = 0;
-    for (const c of sized) {
-      if (rows[rows.length - 1].length && rowW + gap + c.w > maxW) { rows.push([]); rowW = 0; }
-      rows[rows.length - 1].push(c); rowW += (rowW ? gap : 0) + c.w;
-    }
-    if (dry) return y + rows.length * (h + 14);
-    for (const row of rows) {
-      const total = row.reduce((a, c) => a + c.w, 0) + gap * (row.length - 1);
-      let x = W / 2 + total / 2;
-      for (const c of row) {
-        x -= c.w;
-        round(x, y, c.w, h, h / 2); ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.stroke();
-        text(c.label, x + c.w / 2, y + 43, c.latin ? LATIN(700, 32) : F(600, 32), C.ink, c.latin ? "ltr" : "rtl");
-        x -= gap;
-      }
-      y += h + 14;
-    }
-    return y;
-  }
-
-  function priceBlock(y) {
-    if (S.before) {
-      const was = "قبلاً " + S.before.price + " تومان";
-      text(was, W / 2, y + 34, F(500, 36), C.muted);
-      ctx.font = F(500, 36); const ww = ctx.measureText(was).width;
-      ctx.strokeStyle = C.rose; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(W / 2 - ww / 2, y + 22); ctx.lineTo(W / 2 + ww / 2, y + 22); ctx.stroke();
-      y += 56;
-    }
-    const price = S.salePrice;
-    const pf = fit(price, (s) => F(900, s), 96, 640);
-    ctx.font = pf; const pw = ctx.measureText(price).width;
-    ctx.font = F(700, 40); const tw = ctx.measureText("تومان").width;
-    const cardW = Math.min(960, pw + tw + 150), cardH = 150;
-    ctx.save(); ctx.shadowColor = "rgba(53,58,107,.12)"; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12;
-    round(W / 2 - cardW / 2, y, cardW, cardH, 44); ctx.fillStyle = C.card; ctx.fill(); ctx.restore();
-    // نوار نازک زعفرانی پایین کارت، به‌جای کادر زرد
-    ctx.save(); round(W / 2 - cardW / 2, y, cardW, cardH, 44); ctx.clip(); ctx.fillStyle = C.soft; ctx.fillRect(W / 2 - cardW / 2, y + cardH - 10, cardW, 10); ctx.restore();
-    const startX = W / 2 + (pw + 18 + tw) / 2;
-    ctx.font = pf; ctx.fillStyle = C.ink; ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.fillText(price, startX, y + 104);
-    ctx.font = F(700, 40); ctx.fillStyle = C.muted; ctx.textAlign = "left"; ctx.fillText("تومان", startX - pw - 18 - tw, y + 100);
-    ctx.textAlign = "center";
-    y += cardH + 50;
-    text(S.delivery, W / 2, y, F(600, 32), C.ink);
-    return y + 20;
-  }
-
-  function draw() {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, C.top); g.addColorStop(1, C.bottom);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "rgba(247,203,126,.16)"; ctx.beginPath(); ctx.arc(990, 110, 220, 0, 7); ctx.fill();
-    ctx.fillStyle = "rgba(238,147,172,.13)"; ctx.beginPath(); ctx.arc(70, 1800, 260, 0, 7); ctx.fill();
-
-    const top = S.pageName ? 130 : 100;
-    if (S.pageName) text(S.pageName, W / 2, 92, F(800, 40), C.ink);
-    const items = [{ label: S.ask, latin: false }];
-    for (const d of layout === "two" ? S.details : S.details.slice(0, 1)) items.push({ label: d, latin: false });
-    items.forEach((c) => (c.label = isolate(c.label)));
-    const used = (S.brand ? 52 : 0) + (S.name ? 34 : 0) + (chips(items, 0, true) + 10) + 16 + (S.before ? 56 : 0) + 150 + 70;
-    const bottom = S.footer.length ? H - 120 : H - 60;
-    // اندازه‌ی عکس‌ها: یک عکس تا ۸۴۰×۱۱۲۰؛ دو عکس هم‌قد، هر کدام تا ۴۸۰ پهنا.
-    const GAP = 84;
-    const room = bottom - top - GAP - used;
-    // ارتفاع هر عکس با شکل خودش؛ در قالب دو عکسی، عکس دوم کمی پایین‌تر (۴۰) و هر دو هم‌مرکز.
-    const STAGGER = 40;
-    const hOne = Math.min(room, 1120, 840 / aspectOf(photos[0]));
-    const hA = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[0]));
-    const hB = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[1]));
-    const photoH = layout === "one" ? hOne : Math.max(hA, hB) + STAGGER;
-    // عکس و متن با هم وسط فضای بین بالا و خط آیدی‌ها.
-    const start = top + Math.max(0, (bottom - top - (photoH + GAP + used)) / 2);
-    let y;
-    if (layout === "one") {
-      const a = photoCard(photos[0], 0, start, W, hOne, 48);
-      badge(a.x + 30, a.y + 30);
-      y = a.y + a.h + GAP;
-    } else {
-      const mid = start + (photoH - STAGGER) / 2;
-      const a = photoCard(photos[0], 40, mid - hA / 2, 490, hA, 40);
-      const b = photoCard(photos[1], 550, mid - hB / 2 + STAGGER, 490, hB, 40);
-      badge(a.x + 30, a.y + 30);
-      y = start + photoH + GAP;
-    }
-    if (S.brand) { text(S.brand, W / 2, y, fit(S.brand, (s) => F(800, s), 56, 940), C.ink, "ltr"); y += 52; }
-    if (S.name) { text(S.name, W / 2, y, fit(S.name, (s) => F(500, s), 34, 940), C.muted, "ltr"); y += 34; }
-    y = chips(items, y + 10);
-    y = priceBlock(y + 16);
-    if (S.footer.length) {
-      const line = S.footer.map(isolate).join("   •   ");
-      text(line, W / 2, H - 56, fit(line, (s) => F(600, s), 32, 960), C.ink);
-    }
-  }
-
   function load(src, cors) {
     if (cache.has(src)) return cache.get(src);
     const p = new Promise((resolve) => {
@@ -1469,20 +1604,25 @@ const storyScript = `
     status.textContent = missing ? "یکی از عکس‌ها باز نشد؛ عکس دیگری انتخاب کن یا «عکس خودم» را بزن." : "آماده است. «دانلود» را بزن.";
   }
 
-  for (const b of document.querySelectorAll(".story-layouts [role=radio]")) {
-    b.addEventListener("click", () => {
-      layout = b.dataset.layout;
-      for (const x of document.querySelectorAll(".story-layouts [role=radio]")) x.setAttribute("aria-checked", String(x === b));
-      const second = document.querySelector('.photo-strip[data-slot="2"]');
-      if (second) second.hidden = layout !== "two";
-      refresh();
-    });
+  function radios(selector, onPick) {
+    const all = [...document.querySelectorAll(selector)];
+    for (const b of all) b.addEventListener("click", () => { for (const x of all) x.setAttribute("aria-checked", String(x === b)); onPick(b); });
   }
+  const bgInput = document.getElementById("story-bg");
+  radios(".story-themes [role=radio]", (b) => { themeId = b.dataset.theme; customBg = null; bgInput.value = THEMES[themeId].bg[0]; refresh(); });
+  radios(".story-layouts [role=radio]", (b) => {
+    layout = b.dataset.layout;
+    const second = document.querySelector('.photo-strip[data-slot="2"]');
+    if (second) second.hidden = layout !== "two";
+    refresh();
+  });
+  bgInput.addEventListener("input", () => { customBg = bgInput.value; draw(); });
+  document.getElementById("story-bg-reset").addEventListener("click", () => { customBg = null; bgInput.value = THEMES[themeId].bg[0]; draw(); });
+
   function bindThumb(t) {
     t.addEventListener("click", () => {
       const strip = t.closest(".photo-strip");
-      const slot = Number(strip.dataset.slot) - 1;
-      chosen[slot] = t.dataset.src;
+      chosen[Number(strip.dataset.slot) - 1] = t.dataset.src;
       for (const x of strip.querySelectorAll(".thumb")) x.setAttribute("aria-pressed", String(x === t));
       refresh();
     });
@@ -1522,14 +1662,7 @@ const storyScript = `
   const texts = S.captions.map((c) => c.text);
   const insta = document.getElementById("caption-insta");
   let current = 0;
-  for (const b of document.querySelectorAll(".caption-variants [role=radio]")) {
-    b.addEventListener("click", () => {
-      texts[current] = insta.value;
-      current = Number(b.dataset.i);
-      insta.value = texts[current];
-      for (const x of document.querySelectorAll(".caption-variants [role=radio]")) x.setAttribute("aria-checked", String(x === b));
-    });
-  }
+  radios(".caption-variants [role=radio]", (b) => { texts[current] = insta.value; current = Number(b.dataset.i); insta.value = texts[current]; });
 
   for (const b of document.querySelectorAll(".copy")) {
     b.addEventListener("click", async () => {
@@ -1540,7 +1673,7 @@ const storyScript = `
     });
   }
   (async () => {
-    try { await Promise.all([document.fonts.load(F(900, 80)), document.fonts.load(F(500, 30))]); } catch {}
+    try { await Promise.all([document.fonts.load(FA(900, 80)), document.fonts.load(FA(500, 30))]); } catch {}
     refresh();
   })();
 })();

@@ -86,4 +86,15 @@ describe("استوری تک‌کالا", () => {
     expect(s.images[0]).toBe(ok);
     expect(s.images).toHaveLength(2);
   });
+
+  it("متن‌های انگلیسی برای تم مینیمال", () => {
+    const s = buildStory({ ...base, shop, before: { price: 14_920_000, percentOff: 46 } });
+    expect(s.en).toEqual({
+      salePrice: "7,990,000",
+      before: { price: "14,920,000", percentOff: "46" },
+      ask: "DM for stock, sizes & colors",
+      delivery: "Final price · Shipping included",
+      details: ["Runs small · Size up", "Slim Fit"],
+    });
+  });
 });
