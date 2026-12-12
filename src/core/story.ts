@@ -1,3 +1,4 @@
+import { LOCAL_IMAGE } from "./images.ts";
 import type { ProductFacts } from "./insights.ts";
 
 /** مشخصات صفحه‌ی فروش کاربر؛ هر کدام خالی باشد، روی استوری و کپشن نمی‌آید. */
@@ -78,6 +79,7 @@ const FIT = {
 } as const;
 
 const TRENDYOL_IMAGE = /^https:\/\/cdn\.dsmcdn\.com\/[^\s"'<>]+$/;
+const usableImage = (u: string) => TRENDYOL_IMAGE.test(u) || LOCAL_IMAGE.test(u);
 
 export function buildStory(input: StoryInput): Story {
   const brand = (input.brand ?? "").trim();
@@ -135,7 +137,7 @@ export function buildStory(input: StoryInput): Story {
   ];
   const telegram = join([friendly, shop.instagram && `🆔 ${shop.instagram}`]);
 
-  const images = [...new Set((input.images ?? []).filter((u) => TRENDYOL_IMAGE.test(u)))].slice(0, 8);
+  const images = [...new Set((input.images ?? []).filter(usableImage))].slice(0, 8);
   return {
     brand,
     name,

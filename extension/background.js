@@ -55,7 +55,8 @@ chrome.action.onClicked.addListener(async (tab) => {
         if (result[k]) params.set(k, result[k]);
       }
       if (result.flash) params.set("flash", "1");
-      if (result.images?.length) params.set("images", result.images.join(" "));
+      // عکس‌ها را مرورگر خودت (که همین الان نشانشان داده) به استودیو می‌دهد؛ اگر نشد، همان آدرس Trendyol.
+      if (result.images?.length) params.set("images", (await handOverImages(result.images)).join(" "));
       if (result.brand) params.set("brand", result.brand);
       // فروشنده، تقاضا، سایزها؛ استودیو از روی این‌ها نظر می‌دهد.
       if (result.facts) params.set("facts", JSON.stringify(result.facts));
@@ -122,4 +123,25 @@ function describe(r) {
   if (!r.categoryId) parts.push("دسته حدس زده نشد؛ خودت انتخاب کن");
   if (r.similar?.length) parts.push(`${fa.format(r.similar.length)} کالای مشابه پایین صفحه هم حساب شد`);
   return `از Trendyol: ${parts.join("، ")}. قیمت را با قیمت سبد صفحه چک کن.`;
+}
+
+/**
+ * هر عکس کالا (حداکثر ۸ تا) از حافظه‌ی مرورگر خوانده و به استودیو داده می‌شود تا استوری بدون
+ * محدودیت سرور عکس ساخته و دانلود شود. هر عکسی که نشد، آدرس اصلی‌اش می‌ماند.
+ */
+async function handOverImages(urls) {
+  const one = async (url) => {
+    try {
+      const got = await fetch(url, { cache: "force-cache" });
+      if (!got.ok) return url;
+      const blob = await got.blob();
+      const res = await fetch(STUDIO + "images", { method: "POST", body: blob, headers: { "content-type": blob.type || "application/octet-stream" } });
+      if (!res.ok) return url;
+      const { url: local } = await res.json();
+      return typeof local === "string" && local.startsWith("/img/") ? local : url;
+    } catch {
+      return url;
+    }
+  };
+  return Promise.all(urls.slice(0, 8).map(one));
 }

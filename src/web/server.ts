@@ -7,6 +7,7 @@ import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../core/similar.ts";
 import { bestSizes, parseProductFacts, productInsights } from "../core/insights.ts";
 import { buildStory } from "../core/story.ts";
+import { createImageStore } from "../core/images.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -21,6 +22,7 @@ import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKI
 const dataDir = process.env.STUDIO_DATA_DIR ?? join(homedir(), "Library/Application Support/studio");
 mkdirSync(dataDir, { recursive: true });
 const dbPath = join(dataDir, "studio.sqlite");
+const images = createImageStore(join(dataDir, "images"));
 const iCloudDir = join(homedir(), "Library/Mobile Documents/com~apple~CloudDocs");
 const backupDir =
   process.env.STUDIO_BACKUP_DIR ?? (existsSync(iCloudDir) ? join(iCloudDir, "Studio Backups") : join(dataDir, "backups"));
@@ -104,6 +106,13 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       const v = req.headers[name];
       return Array.isArray(v) ? v[0] : v;
     };
+    // افزونه (فقط روی همین مک) عکس‌های کالا را از مرورگر خود کاربر می‌فرستد؛ استودیو خودش از Trendyol نمی‌گیرد.
+    if (req.method === "POST" && url.pathname === "/images" && isLoopback(addr) && (header("origin") ?? "").startsWith("chrome-extension://")) {
+      const saved = images.save(await readBytes(req));
+      res.writeHead(saved ? 200 : 400, { "content-type": "application/json" }).end(JSON.stringify(saved ? { url: saved } : { error: "not an image" }));
+      return;
+    }
+
     if (
       !isAllowedRequest({
         method: req.method ?? "GET",
@@ -115,6 +124,13 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     ) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("درخواست از یک صفحه‌ی دیگر پذیرفته نیست.");
       return;
+    }
+
+    if (req.method === "GET" && url.pathname.startsWith("/img/")) {
+      const img = images.read(url.pathname);
+      if (!img) return notFound(res);
+      res.writeHead(200, { "content-type": img.type, "cache-control": "max-age=31536000, immutable" });
+      return res.end(img.bytes);
     }
 
     if (req.method === "GET" && url.pathname.startsWith("/fonts/")) {
@@ -597,4 +613,16 @@ function productsCsv(products: ReturnType<typeof studio.listProducts>): string {
 function liraValue<K extends string>(key: K, raw: string | undefined): Partial<Record<K, number>> {
   const n = Number((raw ?? "").trim());
   return Number.isFinite(n) && n > 0 ? ({ [key]: n } as Record<K, number>) : {};
+}
+
+/** بدنه‌ی خام درخواست (عکس)، تا ۶ مگابایت. */
+async function readBytes(req: import("node:http").IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > 6 * 1024 * 1024) return Buffer.alloc(0);
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks);
 }

@@ -1,9 +1,20 @@
 {
   "manifest_version": 3,
   "name": "استودیو: قیمت‌گذاری Trendyol",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "روی صفحه‌ی کالای Trendyol بزن تا قیمت فروش در استودیو حساب شود.",
-  "permissions": ["activeTab", "scripting"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "قیمت‌گذاری در استودیو" }
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "قیمت‌گذاری در استودیو"
+  },
+  "host_permissions": [
+    "https://cdn.dsmcdn.com/*",
+    "http://localhost:4173/*"
+  ]
 }

@@ -87,6 +87,11 @@ describe("استوری تک‌کالا", () => {
     expect(s.images).toHaveLength(2);
   });
 
+  it("عکس‌هایی که افزونه به استودیو داده («/img/…») هم پذیرفته می‌شوند", () => {
+    const local = `/img/${"a".repeat(64)}.jpg`;
+    expect(buildStory({ ...base, images: [local, "/img/../x.jpg"] }).images).toEqual([local]);
+  });
+
   it("متن‌های انگلیسی برای تم مینیمال", () => {
     const s = buildStory({ ...base, shop, before: { price: 14_920_000, percentOff: 46 } });
     expect(s.en).toEqual({

@@ -1266,7 +1266,7 @@ function renderStoryPick(state: PageState): string {
   }
   const cards = list
     .map((p) => {
-      const img = (p.extra.images ?? "").split(/\s+/).find((u) => /^https:\/\/cdn\.dsmcdn\.com\//.test(u));
+      const img = (p.extra.images ?? "").split(/\s+/).find((u) => /^(https:\/\/cdn\.dsmcdn\.com\/|\/img\/[0-9a-f]{64}\.)/.test(u));
       return `<a class="pick" href="/story?id=${p.id}">
   <span class="pick-img">${img ? `<img src="${escapeHtml(img)}" alt="" loading="lazy">` : svgIcon(CATEGORY_LOOK[p.categoryId]?.icon ?? "item")}</span>
   <span class="pick-text"><b dir="auto">${escapeHtml(p.title || "بی‌نام")}</b><small>${escapeHtml(names.get(p.categoryId) ?? p.categoryId)} · ${savedAtFormat.format(new Date(p.savedAt))}</small></span>
@@ -1648,7 +1648,8 @@ const storyScript = `
       const img = new Image();
       if (cors) img.crossOrigin = "anonymous";
       img.onload = () => resolve(trim(img));
-      img.onerror = () => resolve(null);
+      // عکسی که سرورش اجازه‌ی استفاده در عکس دانلودی نمی‌دهد، دست‌کم نشان داده شود.
+      img.onerror = () => { if (!cors) return resolve(null); const plain = new Image(); plain.onload = () => resolve({ img: plain, sx: 0, sy: 0, sw: plain.width, sh: plain.height, tainted: true }); plain.onerror = () => resolve(null); plain.src = src; };
       img.src = src;
     });
     cache.set(src, p);
@@ -1660,7 +1661,12 @@ const storyScript = `
     photos[1] = chosen[1] ? await load(chosen[1], !chosen[1].startsWith("blob:")) : null;
     draw();
     const missing = (chosen[0] && !photos[0]) || (layout === "two" && chosen[1] && !photos[1]);
-    status.textContent = missing ? "یکی از عکس‌ها باز نشد؛ عکس دیگری انتخاب کن یا «عکس خودم» را بزن." : "آماده است. «دانلود» را بزن.";
+    const tainted = (photos[0] && photos[0].tainted) || (layout === "two" && photos[1] && photos[1].tainted);
+    status.textContent = missing
+      ? "یکی از عکس‌ها باز نشد؛ عکس دیگری انتخاب کن یا «عکس خودم» را بزن."
+      : tainted
+        ? "این عکس مستقیم از Trendyol است و دانلود نمی‌شود. افزونه را در chrome://extensions تازه کن و کالا را دوباره با افزونه باز کن، یا «عکس خودم» را بزن."
+        : "آماده است. «دانلود» را بزن.";
   }
 
   function radios(selector, onPick) {
