@@ -151,6 +151,20 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(s.listProducts()[0]!.extra).toEqual({});
     });
 
+    it("باز کردن دوباره‌ی همان کالا با افزونه، عکس‌ها و نشانه‌های کالای ذخیره‌شده را تازه می‌کند", () => {
+      const { s } = setup();
+      const link = "https://www.trendyol.com/puma/speedcat-p-777";
+      s.saveProduct({ input: shoes, title: "کفش", link, note: "سایز ۴۱", bestSizes: "42" });
+      const before = s.listProducts()[0]!;
+      s.refreshExtra(`${link}?boutiqueId=61`, { brand: "Puma", images: "https://cdn.dsmcdn.com/a.jpg", facts: "{}" });
+      const after = s.listProducts()[0]!;
+      expect(after.extra).toEqual({ brand: "Puma", images: "https://cdn.dsmcdn.com/a.jpg", facts: "{}" });
+      expect({ ...after, extra: before.extra }).toEqual(before);
+      // بدون عکس، چیزی پاک نمی‌شود.
+      s.refreshExtra(link, { brand: "", images: "", facts: "" });
+      expect(s.listProducts()[0]!.extra.images).toBe("https://cdn.dsmcdn.com/a.jpg");
+    });
+
     it("سایز پرفروش با کالا ذخیره می‌شود و با ویرایش اسم می‌ماند", () => {
       const { s } = setup();
       s.saveProduct({ input: shoes, title: "سویشرت", link: "", note: "", bestSizes: "L، XL" });

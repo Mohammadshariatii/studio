@@ -115,7 +115,7 @@ export function renderPage(state: PageState): string {
     .join("");
 
   const page = state.page ?? "main";
-  const title = { settings: "تنظیمات", products: "کالاها", login: "ورود", story: "ساخت استوری" }[page as string] ?? "قیمت‌گذاری";
+  const title = { settings: "تنظیمات", products: "کالاها", login: "ورود", story: "استوری و پست" }[page as string] ?? "قیمت‌گذاری";
   const navItem = (href: string, key: string, icon: string, label: string) =>
     `<a href="${href}"${page === key ? ` aria-current="page"` : ""}>${svgIcon(icon)}<span>${label}</span></a>`;
   const body =
@@ -459,6 +459,9 @@ summary { cursor: pointer; font-weight: 600; }
 #story-canvas { width: min(100%, 420px); height: auto; aspect-ratio: 9 / 16; border-radius: 18px; box-shadow: 0 10px 40px rgba(53, 58, 107, .15); background: #eef0fb; }
 .story-side .card { padding: 16px; margin-bottom: 12px; }
 .control-label { margin: 0 0 4px; font-size: .85rem; font-weight: 700; color: var(--muted); }
+.story-formats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 12px; background: var(--canvas); margin-bottom: 10px; }
+.story-formats button { margin: 0; padding: 7px 4px; background: none; color: var(--muted); font-size: .85rem; }
+.story-formats button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
 .story-layouts, .story-themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px; border-radius: 12px; background: var(--canvas); margin-bottom: 10px; }
 .story-layouts button, .story-themes button { margin: 0; padding: 7px 4px; background: none; color: var(--muted); font-size: .82rem; line-height: 1.4; }
 .story-themes button { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -841,7 +844,7 @@ export function renderResults(state: Pick<PageState, "routes" | "error" | "setti
   const routes = state.routes ?? [];
   // دکمه‌ی پررنگ ساخت استوری همین زیر قیمت؛ بیرون از فرم است و با form="price-form" همان مقدارها را می‌فرستد.
   const cta = routes.some((r) => r.sale)
-    ? `<button type="submit" form="price-form" formaction="/story" formtarget="_blank" class="to-story story-cta">${svgIcon("spark")}<span>ساخت استوری و کپشن این کالا</span></button>`
+    ? `<button type="submit" form="price-form" formaction="/story" formtarget="_blank" class="to-story story-cta">${svgIcon("spark")}<span>ساخت استوری، پست و کپشن این کالا</span></button>`
     : "";
   return cta + routes.map((r) => renderRoute(r, state.settings)).join("");
 }
@@ -1255,7 +1258,7 @@ function renderStoryPick(state: PageState): string {
   const list = state.storyPick ?? [];
   const names = new Map(state.categories.map((c) => [c.id, c.name]));
   const intro = `<section class="card story-intro">
-  <h2>از کدام کالا استوری بسازم؟</h2>
+  <h2>از کدام کالا استوری یا پست بسازم؟</h2>
   <p class="muted">یکی از کالاهای ذخیره‌شده را انتخاب کن. برای کالای تازه، در «قیمت‌گذاری» دکمه‌ی افزونه را روی صفحه‌ی Trendyol بزن و زیر قیمت، «ساخت استوری» را بزن.</p>
 </section>`;
   if (!list.length) {
@@ -1307,10 +1310,15 @@ function renderStory(s: Story): string {
 </fieldset>`;
   return `<div class="story-page">
 <div class="story-preview">
-  <canvas id="story-canvas" width="1080" height="1920" aria-label="پیش‌نمایش استوری"></canvas>
+  <canvas id="story-canvas" width="1080" height="1920" aria-label="پیش‌نمایش استوری یا پست"></canvas>
 </div>
 <div class="story-side">
   <section class="card">
+    <p class="control-label" id="format-l">اندازه</p>
+    <div class="story-formats" role="radiogroup" aria-labelledby="format-l">
+      <button type="button" role="radio" aria-checked="true" data-format="story">استوری ۹:۱۶</button>
+      <button type="button" role="radio" aria-checked="false" data-format="post">پست ۴:۵</button>
+    </div>
     <p class="control-label" id="theme-l">تم</p>
     <div class="story-themes" role="radiogroup" aria-labelledby="theme-l">
       ${[
@@ -1319,7 +1327,7 @@ function renderStory(s: Story): string {
         ["dark", "تیره و طلایی", "#17171A"],
         ["minimal", "مینیمال انگلیسی", "#FFFFFF"],
       ]
-        .map(([id, label, bg], i) => `<button type="button" role="radio" aria-checked="${i === 0}" data-theme="${id}"><span class="swatch" style="background:${bg}"></span>${label}</button>`)
+        .map(([id, label, bg]) => `<button type="button" role="radio" aria-checked="${id === "minimal"}" data-theme="${id}"><span class="swatch" style="background:${bg}"></span>${label}</button>`)
         .join("")}
     </div>
     <p class="control-label" id="layout-l">چیدمان</p>
@@ -1331,13 +1339,13 @@ function renderStory(s: Story): string {
     </div>
     <div class="bg-row">
       <label for="story-bg">رنگ پس‌زمینه</label>
-      <input type="color" id="story-bg" value="#EEF0FB">
+      <input type="color" id="story-bg" value="#FFFFFF">
       <button type="button" id="story-bg-reset" class="link-button">رنگ خود تم</button>
     </div>
     ${s.images.length ? strip(1, "عکس اصلی") + strip(2, "عکس دوم") : ""}
     <p class="muted" id="story-status">در حال ساختن…</p>
     <div class="story-actions">
-      <button type="button" id="story-download">دانلود عکس استوری</button>
+      <button type="button" id="story-download">دانلود عکس</button>
       <label class="file-button">عکس خودم<input type="file" id="story-photo" accept="image/*"></label>
     </div>
   </section>
@@ -1362,7 +1370,9 @@ const storyScript = `
   const canvas = document.getElementById("story-canvas");
   const ctx = canvas.getContext("2d");
   const status = document.getElementById("story-status");
-  const W = 1080, H = 1920;
+  // استوری ۹:۱۶ (۱۰۸۰×۱۹۲۰) یا پست ۴:۵ (۱۰۸۰×۱۳۵۰).
+  const W = 1080;
+  let H = 1920, format = "story";
   const FA = (w, px) => w + " " + px + "px Vazirmatn, system-ui, sans-serif";
   // متن فارسی وسط تم انگلیسی (اسم صفحه، «تلگرام») با Vazirmatn کشیده می‌شود.
   const SANS = (w, px) => w + " " + px + "px 'Avenir Next', 'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -1379,7 +1389,7 @@ const storyScript = `
     dark: { bg: ["#16161A", "#1E1E23"], ink: "#F3F3F5", muted: "#9C9CA6", accent: "#C9A86A", card: "#26262C", chip: "rgba(255,255,255,0)", chipLine: "#4A4A52", badge: "#C9A86A", badgeInk: "#16161A", radius: 22, shadow: "rgba(0,0,0,.5)", price: "line", lang: "fa" },
     minimal: { bg: ["#FFFFFF", "#FFFFFF"], ink: "#111111", muted: "#8C8C8C", accent: "#111111", card: "#F3F3F3", chip: "rgba(0,0,0,0)", chipLine: "#111111", badge: "#111111", badgeInk: "#FFFFFF", radius: 0, shadow: null, price: "plain", lang: "en" },
   };
-  let themeId = "soft", layout = "one", customBg = null;
+  let themeId = "minimal", layout = "one", customBg = null;
   const chosen = [S.images[0] || null, S.images[1] || S.images[0] || null];
   const cache = new Map();
   const photos = [null, null];
@@ -1576,7 +1586,7 @@ const storyScript = `
       return;
     }
     if (layout === "full") {
-      const photoH = Math.max(820, bottom - used - 60);
+      const photoH = Math.max(H * 0.43, bottom - used - 60);
       cover(photos[0], 0, 0, W, photoH, t);
       header(t, 110, true);
       badge(150, 260, t);
@@ -1584,9 +1594,9 @@ const storyScript = `
       footer(t);
       return;
     }
-    const top = S.pageName ? 130 : 100;
+    const top = S.pageName ? 130 : format === "post" ? 70 : 100;
     header(t, 92);
-    const GAP = 70, STAGGER = 40;
+    const GAP = format === "post" ? 50 : 70, STAGGER = 40;
     const room = bottom - top - GAP - used;
     const hOne = Math.min(room, 1120, 840 / aspectOf(photos[0]));
     const hA = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[0]));
@@ -1658,6 +1668,13 @@ const storyScript = `
     for (const b of all) b.addEventListener("click", () => { for (const x of all) x.setAttribute("aria-checked", String(x === b)); onPick(b); });
   }
   const bgInput = document.getElementById("story-bg");
+  radios(".story-formats [role=radio]", (b) => {
+    format = b.dataset.format;
+    H = format === "post" ? 1350 : 1920;
+    canvas.height = H;
+    canvas.style.aspectRatio = "1080 / " + H;
+    draw();
+  });
   radios(".story-themes [role=radio]", (b) => { themeId = b.dataset.theme; customBg = null; bgInput.value = THEMES[themeId].bg[0]; refresh(); });
   radios(".story-layouts [role=radio]", (b) => {
     layout = b.dataset.layout;
@@ -1699,7 +1716,7 @@ const storyScript = `
         if (!blob) { status.textContent = "ساختن عکس نشد؛ دوباره امتحان کن."; return; }
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "story-" + (S.brand || "kala").replace(/\\s+/g, "-") + ".png";
+        a.download = format + "-" + (S.brand || "kala").replace(/\\s+/g, "-") + ".png";
         document.body.appendChild(a); a.click(); a.remove();
       }, "image/png");
     } catch {

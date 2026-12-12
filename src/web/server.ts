@@ -336,6 +336,10 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
         priceHistory = studio.priceHistory(state.values.link);
         studio.notePrice(state.values.link, state.values.sourcePrice);
       }
+      // اگر همین کالا قبلاً ذخیره شده، عکس‌ها و نشانه‌هایش تازه می‌شوند (برای استوری از «کالاها»).
+      if (state.values.link) {
+        studio.refreshExtra(state.values.link, { brand: state.values.brand, images: state.values.images, facts: state.values.facts });
+      }
       // بدون دسته‌ی حدس‌زده، حساب نمی‌شود تا قیمت اشتباهِ مطمئن‌نما نشان داده نشود.
       if (state.values.sourcePrice && state.values.categoryId) {
         Object.assign(state, priceForm(state.values));

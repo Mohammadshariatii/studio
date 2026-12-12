@@ -357,6 +357,21 @@ export function createStudio({ store, clock }: StudioDeps) {
 
     deleteProduct: (id: number) => store.deleteProduct(id),
 
+    /**
+     * افزونه یک کالای Trendyol را باز کرده: کالاهای ذخیره‌شده‌ی همان کالا (همان «-p-شناسه») برند، عکس‌ها
+     * و نشانه‌های تازه را می‌گیرند. قیمت، تاریخ و یادداشت دست نمی‌خورد؛ بدون عکس تازه، کاری نمی‌کند.
+     */
+    refreshExtra(link: string, extra: ProductExtra) {
+      const key = trendyolProductKey(link);
+      const fresh = cleanExtra(extra);
+      if (!key || !fresh.images) return;
+      for (const p of store.listProducts()) {
+        if (trendyolProductKey(p.link) !== key) continue;
+        if (JSON.stringify(p.extra) === JSON.stringify(fresh)) continue;
+        store.replaceProduct({ ...p, extra: fresh });
+      }
+    },
+
     getProduct(id: number): ProductView | undefined {
       const p = store.getProduct(id);
       return p ? this.withToday(p) : undefined;
