@@ -1472,7 +1472,7 @@ const storyScript = `
   function colorRow(y, t, dry) {
     if (!showColors || S.colors.length < 2) return y;
     const en = t.lang === "en";
-    let list = S.colors.map((c) => ({ label: en ? c.en.toUpperCase() : c.fa, hex: c.hex }));
+    let list = S.colors.map((c) => ({ label: en ? c.en.toUpperCase() : c.fa, hex: c.hex, hex2: c.hex2 }));
     if (list.length > 8) { const more = list.length - 7; list = list.slice(0, 7); list.push({ label: "+" + more, hex: null, more: true }); }
     const font = en ? SANS(600, 20) : FA(600, 24), track = en ? 2 : 0, r = 24, gap = 22, rowH = 2 * r + 46;
     const items = list.map((c) => ({ ...c, w: Math.max(2 * r, width(c.label, font, track)) }));
@@ -1487,9 +1487,19 @@ const storyScript = `
       let x = en ? W / 2 - total / 2 : W / 2 + total / 2;
       for (const c of row) {
         const cx = en ? x + c.w / 2 : x - c.w / 2;
-        ctx.beginPath(); ctx.arc(cx, y + r, r, 0, 7);
-        if (c.hex) { ctx.fillStyle = c.hex; ctx.fill(); }
-        ctx.strokeStyle = t.chipLine; ctx.lineWidth = 2; ctx.stroke();
+        const cy = y + r;
+        if (c.hex === "multi" && ctx.createConicGradient) {
+          const g = ctx.createConicGradient(0, cx, cy);
+          ["#E8463C", "#F2C230", "#3DB26B", "#2F6DB5", "#8E4FC4", "#E8463C"].forEach((h, i, a) => g.addColorStop(i / (a.length - 1), h));
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = g; ctx.fill();
+        } else if (c.hex2) {
+          // دورنگ: نیمه‌ی بالا یک رنگ، نیمه‌ی پایین رنگ دیگر.
+          ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 0); ctx.closePath(); ctx.fillStyle = c.hex; ctx.fill();
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI); ctx.closePath(); ctx.fillStyle = c.hex2; ctx.fill();
+        } else if (c.hex && c.hex !== "multi") {
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = c.hex; ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.strokeStyle = t.chipLine; ctx.lineWidth = 2; ctx.stroke();
         if (c.more) text(c.label, cx, y + r + 9, en ? SANS(600, 24) : FA(700, 26), t.ink, "ltr");
         else text(c.label, cx, y + 2 * r + 34, font, t.muted, en ? "ltr" : "rtl", track);
         x += en ? c.w + gap : -(c.w + gap);

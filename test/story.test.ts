@@ -104,12 +104,26 @@ describe("استوری تک‌کالا", () => {
   });
 
   it("رنگ‌های کالا با اسم فارسی و انگلیسی و رنگ دایره", () => {
-    const facts = { colors: ["Siyah", "Bordo", "Lacivert", "Gri Melanj", "Koyu Yeşil", "Zümrüt"].map((name) => ({ name, price: 1 })) };
-    const s = buildStory({ ...base, facts });
-    expect(s.colors.map((c) => c.fa)).toEqual(["مشکی", "زرشکی", "سرمه‌ای", "طوسی ملانژ", "سبز تیره", "Zümrüt"]);
-    expect(s.colors.map((c) => c.en)).toEqual(["Black", "Burgundy", "Navy", "Grey Melange", "Dark Green", "Zümrüt"]);
+    const names = ["Siyah", "Bordo", "Lacivert", "Gri Melanj", "Koyu Yeşil", "Açık Mavi", "Siyah-Beyaz", "Çok Renkli", "Petrol", "Koyu Yesil"];
+    const s = buildStory({ ...base, facts: { colors: names.map((name) => ({ name, price: 1 })) } });
+    expect(s.colors.map((c) => c.fa)).toEqual(["مشکی", "زرشکی", "سرمه‌ای", "طوسی ملانژ", "سبز تیره", "آبی روشن", "مشکی و سفید", "چندرنگ", "سبز نفتی", "سبز تیره"]);
+    expect(s.colors.map((c) => c.en)).toEqual(["Black", "Burgundy", "Navy", "Grey Melange", "Dark Green", "Light Blue", "Black & White", "Multicolor", "Petrol", "Dark Green"]);
     expect(s.colors[0]!.hex).toBe("#111111");
-    expect(s.colors[5]!.hex).toBeUndefined();
+    expect(s.colors[6]).toMatchObject({ hex: "#111111", hex2: "#FFFFFF" });
+    expect(s.colors[7]!.hex).toBe("multi");
+    for (const c of s.colors) expect(c.hex).toBeTruthy();
     expect(buildStory({ ...base, facts: { colors: [{ name: "Siyah", price: 1 }] } }).colors).toEqual([]);
+  });
+
+  it("رنگ ناشناخته هم دایره دارد", () => {
+    const s = buildStory({ ...base, facts: { colors: [{ name: "Zümrüt", price: 1 }, { name: "Siyah", price: 1 }] } });
+    expect(s.colors[0]!.hex).toMatch(/^#[0-9A-F]{6}$/);
+  });
+
+  it("اسم‌های دوکلمه‌ای رایج", () => {
+    const names = ["Zümrüt", "Bebe Mavisi", "Kırık Beyaz", "Siyah"];
+    const s = buildStory({ ...base, facts: { colors: names.map((name) => ({ name, price: 1 })) } });
+    expect(s.colors.map((c) => c.en)).toEqual(["Emerald", "Baby Blue", "Off-White", "Black"]);
+    expect(s.colors.map((c) => c.fa)).toEqual(["زمردی", "آبی نوزادی", "شیری", "مشکی"]);
   });
 });
