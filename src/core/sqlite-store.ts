@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { isSaleRounding } from "./model.ts";
 import type {
+  ProductExtra,
   Category,
   MarginTier,
   PricingSettings,
@@ -152,15 +153,15 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     insertProduct(p) {
       const r = db
         .prepare(
-          "INSERT INTO products (saved_at, category_id, title, link, note, best_sizes, input, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO products (saved_at, category_id, title, link, note, best_sizes, extra, input, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .run(p.savedAt, p.categoryId, p.title, p.link, p.note, p.bestSizes, JSON.stringify(p.input), JSON.stringify(p.saved));
+        .run(p.savedAt, p.categoryId, p.title, p.link, p.note, p.bestSizes, JSON.stringify(p.extra), JSON.stringify(p.input), JSON.stringify(p.saved));
       return Number(r.lastInsertRowid);
     },
     replaceProduct(p) {
       db.prepare(
-        "UPDATE products SET saved_at = ?, category_id = ?, title = ?, link = ?, note = ?, best_sizes = ?, input = ?, saved = ? WHERE id = ?",
-      ).run(p.savedAt, p.categoryId, p.title, p.link, p.note, p.bestSizes, JSON.stringify(p.input), JSON.stringify(p.saved), p.id);
+        "UPDATE products SET saved_at = ?, category_id = ?, title = ?, link = ?, note = ?, best_sizes = ?, extra = ?, input = ?, saved = ? WHERE id = ?",
+      ).run(p.savedAt, p.categoryId, p.title, p.link, p.note, p.bestSizes, JSON.stringify(p.extra), JSON.stringify(p.input), JSON.stringify(p.saved), p.id);
     },
     deleteProduct(id) {
       db.prepare("DELETE FROM products WHERE id = ?").run(id);
@@ -242,7 +243,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -257,6 +258,7 @@ function migrate(db: DatabaseSync) {
   migrateToV10(db);
   migrateToV11(db);
   migrateToV12(db);
+  migrateToV13(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -268,9 +270,39 @@ function rowToProduct(row: Record<string, unknown>): StoredProduct {
     link: String(row.link),
     note: String(row.note),
     bestSizes: String(row.best_sizes ?? ""),
+    extra: readExtra(row.extra),
     input: JSON.parse(String(row.input)),
     saved: JSON.parse(String(row.saved)),
   };
+}
+
+/** نسخه‌ی ۱۳ (۲۱ آذر ۱۴۰۵): برند، عکس‌ها و نشانه‌های صفحه با کالا، برای ساخت استوری از «کالاها». */
+function migrateToV13(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 13) return;
+  const columns = db.prepare("PRAGMA table_info(products)").all().map((c) => c.name);
+  db.exec("BEGIN");
+  try {
+    if (!columns.includes("extra")) db.exec("ALTER TABLE products ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'");
+    db.exec("PRAGMA user_version = 13");
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** extra خراب یا قدیمی، خالی خوانده می‌شود. */
+function readExtra(raw: unknown): ProductExtra {
+  try {
+    const v: unknown = JSON.parse(String(raw ?? "{}"));
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const o = v as Record<string, unknown>;
+    const out: ProductExtra = {};
+    for (const k of ["brand", "images", "facts"] as const) if (typeof o[k] === "string") out[k] = o[k] as string;
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 /** نسخه‌ی ۱۲ (۲۰ آذر ۱۴۰۵): سایز پرفروش هر کالای ذخیره‌شده. */

@@ -142,6 +142,15 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       });
     });
 
+    it("عکس‌ها، برند و نشانه‌های صفحه با کالا ذخیره می‌شوند (برای استوری)", () => {
+      const { s } = setup();
+      const extra = { brand: "Puma", images: "https://cdn.dsmcdn.com/a.jpg https://cdn.dsmcdn.com/b.jpg", facts: '{"fit":"large"}' };
+      s.saveProduct({ input: shoes, title: "کفش", link: "", note: "", extra });
+      expect(s.listProducts()[0]!.extra).toEqual(extra);
+      s.saveProduct({ input: shoes, title: "بی‌عکس", link: "", note: "" });
+      expect(s.listProducts()[0]!.extra).toEqual({});
+    });
+
     it("سایز پرفروش با کالا ذخیره می‌شود و با ویرایش اسم می‌ماند", () => {
       const { s } = setup();
       s.saveProduct({ input: shoes, title: "سویشرت", link: "", note: "", bestSizes: "L، XL" });

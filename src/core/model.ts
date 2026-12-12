@@ -102,6 +102,8 @@ export interface StoredProduct {
   note: string;
   /** سایز پرفروش از صفحه‌ی Trendyol، مثل «L، XL»؛ خالی یعنی معلوم نبود. */
   bestSizes: string;
+  /** چیزهای صفحه‌ی Trendyol برای استوری: برند، عکس‌ها (با فاصله جدا) و نشانه‌ها (JSON افزونه). */
+  extra: ProductExtra;
   /** ورودی قیمت‌گذاری همان‌طور که تایپ شد (PriceInput). */
   input: Record<string, string | boolean>;
   saved: SavedRoutePrice[];
@@ -139,4 +141,10 @@ export interface StudioStore {
 export interface PriceSeen {
   day: string;
   priceKurus: number;
+}
+
+export interface ProductExtra {
+  brand?: string;
+  images?: string;
+  facts?: string;
 }

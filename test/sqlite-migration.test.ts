@@ -231,4 +231,18 @@ describe("migration پایگاه داده", () => {
     raw.close();
     expect(createSqliteStore(path).listProducts()[0]).toMatchObject({ title: "قدیمی", bestSizes: "" });
   });
+
+  it("نسخه‌ی ۱۳: کالاهای قدیمی «extra» خالی می‌گیرند", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      CREATE TABLE p2 AS SELECT id, saved_at, category_id, title, link, note, best_sizes, input, saved FROM products;
+      DROP TABLE products; ALTER TABLE p2 RENAME TO products;
+      INSERT INTO products VALUES (1, '2026-12-01T10:00:00Z', 'knit', 'قدیمی', '', '', '', '{"sourcePrice":"100","categoryId":"knit"}', '[]');
+      PRAGMA user_version = 12;
+    `);
+    raw.close();
+    expect(createSqliteStore(path).listProducts()[0]).toMatchObject({ title: "قدیمی", extra: {} });
+  });
 });

@@ -2,6 +2,7 @@ import {
   isSaleRounding,
   type Margin,
   type MarginTier,
+  type ProductExtra,
   type RouteRate,
   type SavedRoutePrice,
   type StoredProduct,
@@ -48,6 +49,8 @@ export interface ProductInput {
   note: string;
   /** سایز پرفروش از صفحه‌ی Trendyol، مثل «L، XL». */
   bestSizes?: string;
+  /** برند، عکس‌ها و نشانه‌های صفحه، برای ساخت استوری از کالای ذخیره‌شده. */
+  extra?: ProductExtra;
 }
 
 /** کالای ذخیره‌شده با قیمت همان لحظه (saved) و قیمت با نرخ و تنظیمات امروز (today). */
@@ -383,6 +386,7 @@ export function createStudio({ store, clock }: StudioDeps) {
         link,
         note: p.note.trim(),
         bestSizes: (p.bestSizes ?? "").trim().slice(0, 40),
+        extra: cleanExtra(p.extra),
         input,
         saved: routes.map(toSavedRoutePrice),
       };
@@ -636,4 +640,13 @@ function staleRateWarning(rateDate: string, today: string): PricingWarning | und
 /** شناسه‌ی کالای Trendyol در لینک: «…-p-1206491489». */
 function trendyolProductKey(link: string): string | undefined {
   return /^https:\/\/www\.trendyol\.com\/[^?#]*-p-(\d+)/.exec(link)?.[1];
+}
+
+/** فقط خانه‌های پر، با سقف اندازه (ورودی از افزونه است). */
+function cleanExtra(e: ProductExtra | undefined): ProductExtra {
+  const out: ProductExtra = {};
+  if (e?.brand?.trim()) out.brand = e.brand.trim().slice(0, 60);
+  if (e?.images?.trim()) out.images = e.images.trim().slice(0, 2000);
+  if (e?.facts?.trim()) out.facts = e.facts.trim().slice(0, 20000);
+  return out;
 }

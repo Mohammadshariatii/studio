@@ -1,7 +1,7 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import type { AppliedMargin, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
-import type { SavedRoutePrice } from "../core/model.ts";
+import type { SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
@@ -61,6 +61,8 @@ export interface PageState {
   page?: "main" | "settings" | "login" | "products" | "story";
   /** صفحه‌ی ساخت استوری. */
   story?: Story;
+  /** بخش «استوری» بدون کالا: کالاهای ذخیره‌شده برای انتخاب. */
+  storyPick?: StoredProduct[];
   /** مشخصات صفحه‌ی فروش، در تنظیمات. */
   shop?: ShopProfile;
   /** وضعیت پشتیبان روزانه (ticket ۱۲). */
@@ -120,7 +122,9 @@ export function renderPage(state: PageState): string {
     page === "settings"
       ? renderShop(state.shop) + renderSettings(state) + renderBackup(state.backup) + renderPhoneAccess(state.phone)
       : page === "story"
-        ? renderStory(state.story!)
+        ? state.story
+          ? renderStory(state.story)
+          : renderStoryPick(state)
         : page === "products"
         ? renderProducts(state)
         : page === "login"
@@ -142,6 +146,7 @@ ${page === "login" ? "" : `<aside class="rail">
   <a class="brand" href="/">${brandMark}<span><b>استودیو</b><small>خرید از ترکیه</small></span></a>
   <nav aria-label="بخش‌ها">
     ${navItem("/", "main", "tag", "قیمت‌گذاری")}
+    ${navItem("/story", "story", "spark", "استوری")}
     ${navItem("/products", "products", "box", "کالاها")}
     ${navItem("/settings", "settings", "sliders", "تنظیمات")}
   </nav>
@@ -163,6 +168,7 @@ const brandMark = `<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><pat
 const ICONS: Record<string, string> = {
   tag: "M3 12V4h8l10 10-8 8zM7.5 7.5h.01",
   box: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9",
+  spark: "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 8l1.2 2.6L16 12l-2.8 1.4L12 16l-1.2-2.6L8 12l2.8-1.4z",
   sliders: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   shirt: "M8 3 3 6l2 4 3-1v12h8V9l3 1 2-4-5-3c-1 2-2.4 3-4 3S9 5 8 3z",
   coat: "M9 3h6l5 4-2 4-2-1v11H8V10l-2 1-2-4zM12 6v15M14.5 14h.01",
@@ -290,7 +296,7 @@ h1 { font-size: 1.75rem; font-weight: 800; margin: 0; letter-spacing: -.01em; }
   #price-form input, #price-form select { padding: 8px 12px; }
   #price-form #sourcePrice { font-size: 1.4rem; padding: 6px 12px; }
   #price-form .save-box { margin-top: 14px; padding-top: 12px; }
-  #price-form #save-product { margin-top: 10px; padding: 9px; }
+  #price-form .save-actions button { margin: 0; padding: 10px; }
   .route { padding: 16px; }
   .route .step { padding: 8px 12px; }
   .route .verdict { padding: 10px 12px; }
@@ -319,7 +325,7 @@ details { margin-top: 12px; font-size: .92rem; color: var(--muted); }
 summary { cursor: pointer; font-weight: 600; }
 .save-box { margin-top: 20px; padding-top: 16px; border-top: 1.5px dashed var(--line); }
 .save-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
-.save-actions button { margin: 0; }
+.save-actions button, .save-actions #save-product { margin: 0; }
 #make-story { background: var(--saffron); color: #2a1d00; }
 #save-product { margin-top: 14px; background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
 
@@ -434,6 +440,19 @@ summary { cursor: pointer; font-weight: 600; }
 .side .insight { padding: 8px 10px; }
 .side .similar-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .side .insight-detail { font-size: .85rem; }
+/* بخش استوری: انتخاب کالا */
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.pick { display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: auto auto; gap: 6px 12px; align-items: center; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; }
+.pick:hover, .pick:focus-visible { border-color: var(--accent); }
+.pick-img { grid-row: 1 / span 2; width: 64px; height: 84px; border-radius: 10px; overflow: hidden; background: var(--canvas); display: grid; place-items: center; color: var(--muted); }
+.pick-img img { width: 100%; height: 100%; object-fit: cover; }
+.pick-text { display: grid; min-width: 0; }
+.pick-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-text small { color: var(--muted); }
+.pick-go { justify-self: start; font-size: .85rem; font-weight: 700; color: var(--accent); }
+.story-cta { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 12px; padding: 12px; background: var(--saffron); color: #2a1d00; font-size: 1rem; }
+.story-cta .icon { width: 22px; height: 22px; }
+.actions a.to-story-link { border-color: var(--saffron); color: #7a4b00; }
 /* ساخت استوری: هم‌قد صفحه؛ پیش‌نمایش راست، تنظیم و کپشن چپ. */
 .story-page { display: grid; gap: 20px; }
 .story-preview { display: flex; justify-content: center; }
@@ -472,7 +491,7 @@ summary { cursor: pointer; font-weight: 600; }
 .copy { width: auto; margin: 0; padding: 5px 14px; font-size: .85rem; }
 .copy-box textarea { width: 100%; margin-top: 6px; font: inherit; font-size: .88rem; line-height: 1.75; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--canvas); color: var(--text); resize: vertical; }
 @media (min-width: 1000px) {
-  .page-story main { height: 100vh; display: flex; flex-direction: column; max-width: none; padding-top: 20px; padding-bottom: 20px; }
+  .page-story main { height: 100vh; overflow-y: auto; display: flex; flex-direction: column; max-width: none; padding-top: 20px; padding-bottom: 20px; }
   .page-story .page-head { margin: 0 0 12px; }
   .page-story h1 { font-size: 1.4rem; }
   /* ستون پیش‌نمایش دقیقاً ۹:۱۶ِ ارتفاع موجود؛ بقیه برای انتخاب عکس و کپشن. */
@@ -589,7 +608,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
     ${v.images ? `<input type="hidden" name="images" value="${escapeHtml(v.images)}">` : ""}
     <div class="save-actions">
       <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
-      <button id="make-story" type="submit" formaction="/story" formtarget="_blank">ساخت استوری</button>
+      <button id="make-story" class="to-story" type="submit" formaction="/story" formtarget="_blank">ساخت استوری</button>
     </div>
   </div>
 
@@ -819,7 +838,12 @@ const similarFilterScript = `
 /** نتیجه‌ی قیمت‌گذاری (یا خطا)؛ در حالت سریع جداگانه هم فرستاده می‌شود. */
 export function renderResults(state: Pick<PageState, "routes" | "error" | "settings">): string {
   if (state.error) return `<p class="card error">${escapeHtml(state.error)}</p>`;
-  return (state.routes ?? []).map((r) => renderRoute(r, state.settings)).join("");
+  const routes = state.routes ?? [];
+  // دکمه‌ی پررنگ ساخت استوری همین زیر قیمت؛ بیرون از فرم است و با form="price-form" همان مقدارها را می‌فرستد.
+  const cta = routes.some((r) => r.sale)
+    ? `<button type="submit" form="price-form" formaction="/story" formtarget="_blank" class="to-story story-cta">${svgIcon("spark")}<span>ساخت استوری و کپشن این کالا</span></button>`
+    : "";
+  return cta + routes.map((r) => renderRoute(r, state.settings)).join("");
 }
 
 // حالت سریع: جواب هم‌زمان با تایپ، و یادآوری آخرین دسته روی همین دستگاه.
@@ -885,7 +909,7 @@ const quickModeScript = `
     try { localStorage.setItem(KEY, category.value); } catch {}
   });
   form.addEventListener("submit", (e) => {
-    if (e.submitter && (e.submitter.id === "save-product" || e.submitter.id === "make-story")) return; // ذخیره و استوری، فرم واقعی می‌فرستد
+    if (e.submitter && (e.submitter.id === "save-product" || e.submitter.classList.contains("to-story"))) return; // ذخیره و استوری، فرم واقعی می‌فرستد
     e.preventDefault();
     update();
   });
@@ -1020,6 +1044,7 @@ function renderProducts(state: PageState): string {
   ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many)).join("")}
   <div class="actions">
     <a href="/?edit=${item.id}">باز کردن</a>
+    <a class="to-story-link" href="/story?id=${item.id}" target="_blank">استوری</a>
     <form method="post" action="/products/delete" onsubmit="return confirm('این کالا حذف شود؟')">
       <input type="hidden" name="id" value="${item.id}">
       <button type="submit">حذف</button>
@@ -1223,6 +1248,30 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   ${rows.map(([k, val]) => `<div class="row"><span>${k}</span><span>${val}</span></div>`).join("")}
   </details>
 </section>`;
+}
+
+/** بخش «استوری» بدون کالا: انتخاب از کالاهای ذخیره‌شده. */
+function renderStoryPick(state: PageState): string {
+  const list = state.storyPick ?? [];
+  const names = new Map(state.categories.map((c) => [c.id, c.name]));
+  const intro = `<section class="card story-intro">
+  <h2>از کدام کالا استوری بسازم؟</h2>
+  <p class="muted">یکی از کالاهای ذخیره‌شده را انتخاب کن. برای کالای تازه، در «قیمت‌گذاری» دکمه‌ی افزونه را روی صفحه‌ی Trendyol بزن و زیر قیمت، «ساخت استوری» را بزن.</p>
+</section>`;
+  if (!list.length) {
+    return `${intro}<div class="card empty">${svgIcon("spark")}<p>هنوز کالایی ذخیره نشده. در «قیمت‌گذاری» کالا را حساب کن و «ساخت استوری» یا «ذخیره در کالاها» را بزن.</p><p><a href="/">رفتن به قیمت‌گذاری</a></p></div>`;
+  }
+  const cards = list
+    .map((p) => {
+      const img = (p.extra.images ?? "").split(/\s+/).find((u) => /^https:\/\/cdn\.dsmcdn\.com\//.test(u));
+      return `<a class="pick" href="/story?id=${p.id}">
+  <span class="pick-img">${img ? `<img src="${escapeHtml(img)}" alt="" loading="lazy">` : svgIcon(CATEGORY_LOOK[p.categoryId]?.icon ?? "item")}</span>
+  <span class="pick-text"><b dir="auto">${escapeHtml(p.title || "بی‌نام")}</b><small>${escapeHtml(names.get(p.categoryId) ?? p.categoryId)} · ${savedAtFormat.format(new Date(p.savedAt))}</small></span>
+  <span class="pick-go">ساخت استوری</span>
+</a>`;
+    })
+    .join("");
+  return `${intro}<div class="pick-grid">${cards}</div>`;
 }
 
 /** «صفحه‌ی من» در تنظیمات: پایین استوری و کپشن. */

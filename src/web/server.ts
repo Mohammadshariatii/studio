@@ -215,31 +215,16 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/story") {
-      const values = readPriceForm(await readBody(req));
-      const priced = priceForm(values);
-      const route = priced.routes?.find((r) => r.sale);
-      if (!route?.sale) {
-        return sendPage(res, { ...baseState(), values, error: priced.error ?? "برای استوری اول قیمت فروش لازم است (کرایه‌ی این کالا استعلامی است)." });
-      }
-      const facts = parseProductFacts(values.facts || "{}");
-      // خط خورده فقط برای تخفیف واقعی: نظر استودیو «واقعی» است، یا سابقه ندارد و خودت تیک «تخفیف خورده» زده‌ای.
-      const discount = productInsights(facts, {
-        priceHistory: values.link ? studio.priceHistory(values.link) : [],
-        ...liraValue("sourcePrice", values.sourcePrice),
-        ...liraValue("originalPrice", values.originalPrice),
-      }).find((x) => x.topic === "discount");
-      const real = !!route.beforeDiscount && !!discount && (discount.tone === "good" || (discount.tone === "info" && values.discounted));
-      const story = buildStory({
-        brand: values.brand,
-        title: values.title,
-        categoryName: studio.listCategories().find((c) => c.id === values.categoryId)?.name,
-        salePrice: route.sale.salePrice,
-        ...(real ? { before: route.beforeDiscount! } : {}),
-        facts,
-        images: values.images.split(/\s+/).filter(Boolean),
-        shop: studio.getShop(),
-      });
-      return sendPage(res, { ...baseState(), page: "story", story });
+      return sendPage(res, storyState(readPriceForm(await readBody(req))));
+    }
+
+    if (req.method === "GET" && url.pathname === "/story") {
+      // بخش «استوری»: بدون کالا، فهرست کالاهای ذخیره‌شده برای انتخاب؛ با ?id استوری همان کالا.
+      const id = url.searchParams.get("id");
+      if (!id) return sendPage(res, { ...baseState(), page: "story", storyPick: studio.listProducts() });
+      const product = studio.getProduct(Number(id));
+      if (!product) return notFound(res);
+      return sendPage(res, storyState(valuesOf(product)));
     }
 
     if (req.method === "POST" && url.pathname === "/backup") {
@@ -336,15 +321,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       // باز کردن کالای ذخیره‌شده برای دیدن یا ویرایش؛ حساب با نرخ امروز.
       const product = studio.getProduct(Number(url.searchParams.get("edit")));
       if (!product) return notFound(res);
-      state.values = {
-        ...emptyValues,
-        ...Object.fromEntries(Object.entries(product.input).map(([k, v]) => [k, v])),
-        link: product.link,
-        title: product.title,
-        note: product.note,
-        bestSizes: product.bestSizes,
-        productId: String(product.id),
-      };
+      state.values = valuesOf(product);
       Object.assign(state, priceForm(state.values));
     } else if (req.method === "GET" && (url.searchParams.has("link") || url.searchParams.has("source"))) {
       // افزونه‌ی Chrome استودیو را با مقدارهای خوانده‌شده از صفحه‌ی Trendyol باز می‌کند.
@@ -463,6 +440,50 @@ function baseState(): PageState {
 }
 
 /** فقط فیلدهای قیمت‌گذاری، بدون فیلدهای خالی؛ همان چیزی که با کالا ذخیره می‌شود. */
+/** فرم قیمت‌گذاری از روی کالای ذخیره‌شده (برای ویرایش و ساخت استوری). */
+function valuesOf(product: NonNullable<ReturnType<typeof studio.getProduct>>): FormValues {
+  return {
+    ...emptyValues,
+    ...Object.fromEntries(Object.entries(product.input).map(([k, v]) => [k, v])),
+    link: product.link,
+    title: product.title,
+    note: product.note,
+    bestSizes: product.bestSizes,
+    brand: product.extra.brand ?? "",
+    images: product.extra.images ?? "",
+    facts: product.extra.facts ?? "",
+    productId: String(product.id),
+  };
+}
+
+/** صفحه‌ی ساخت استوری برای یک کالا؛ بدون قیمت فروش، به قیمت‌گذاری با پیام برمی‌گردد. */
+function storyState(values: FormValues): PageState {
+  const priced = priceForm(values);
+  const route = priced.routes?.find((r) => r.sale);
+  if (!route?.sale) {
+    return { ...baseState(), values, ...priced, error: priced.error ?? "برای استوری اول قیمت فروش لازم است (کرایه‌ی این کالا استعلامی است)." };
+  }
+  const facts = parseProductFacts(values.facts || "{}");
+  // خط خورده فقط برای تخفیف واقعی: نظر استودیو «واقعی» است، یا سابقه ندارد و خودت تیک «تخفیف خورده» زده‌ای.
+  const discount = productInsights(facts, {
+    priceHistory: values.link ? studio.priceHistory(values.link) : [],
+    ...liraValue("sourcePrice", values.sourcePrice),
+    ...liraValue("originalPrice", values.originalPrice),
+  }).find((x) => x.topic === "discount");
+  const real = !!route.beforeDiscount && !!discount && (discount.tone === "good" || (discount.tone === "info" && values.discounted));
+  const story = buildStory({
+    brand: values.brand,
+    title: values.title,
+    categoryName: studio.listCategories().find((c) => c.id === values.categoryId)?.name,
+    salePrice: route.sale.salePrice,
+    ...(real ? { before: route.beforeDiscount! } : {}),
+    facts,
+    images: values.images.split(/\s+/).filter(Boolean),
+    shop: studio.getShop(),
+  });
+  return { ...baseState(), page: "story", story };
+}
+
 function toProductInput(v: FormValues) {
   const input: PriceInput = { sourcePrice: v.sourcePrice, categoryId: v.categoryId };
   if (v.weightKg) input.weightKg = v.weightKg;
@@ -472,7 +493,14 @@ function toProductInput(v: FormValues) {
   if (v.discounted) input.discounted = true;
   if (v.flash) input.flash = true;
   if (v.originalPrice) input.originalPrice = v.originalPrice;
-  return { input, title: v.title, link: v.link, note: v.note, bestSizes: v.bestSizes };
+  return {
+    input,
+    title: v.title,
+    link: v.link,
+    note: v.note,
+    bestSizes: v.bestSizes,
+    extra: { brand: v.brand, images: v.images, facts: v.facts },
+  };
 }
 
 /** صفحه‌ی تنظیمات با بخش «دسترسی از گوشی». */
