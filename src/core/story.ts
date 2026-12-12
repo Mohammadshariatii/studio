@@ -43,6 +43,8 @@ export interface Story {
   footer: string[];
   pageName: string;
   images: string[];
+  /** رنگ‌های کالا (از دو رنگ به بالا)، برای دایره‌های رنگی روی استوری. */
+  colors: { fa: string; en: string; hex?: string }[];
   /** همان متن‌ها به انگلیسی، برای تم «مینیمال انگلیسی». */
   en: {
     salePrice: string;
@@ -77,6 +79,48 @@ const FIT = {
   small: { short: "یه سایز کوچیک‌تر بردار", line: "یه کم بزرگ کار شده، یه سایز کوچیک‌تر بردار" },
   true: { short: "سایزش استاندارده", line: "سایزش استاندارده، همون سایز همیشگیتو بردار" },
 } as const;
+
+/** اسم رنگ‌های رایج Trendyol (ترکی) به فارسی، انگلیسی و رنگ دایره. */
+const COLOR_NAMES: Record<string, [string, string, string]> = {
+  siyah: ["مشکی", "Black", "#111111"],
+  beyaz: ["سفید", "White", "#FFFFFF"],
+  ekru: ["شیری", "Ecru", "#EFE6D2"],
+  krem: ["کرم", "Cream", "#F1E6C8"],
+  bej: ["بژ", "Beige", "#D9C4A3"],
+  camel: ["شتری", "Camel", "#B98A55"],
+  taba: ["عسلی", "Tan", "#A0612F"],
+  kahverengi: ["قهوه‌ای", "Brown", "#6B4426"],
+  vizon: ["ویزونی", "Mink", "#9D8B7A"],
+  haki: ["خاکی", "Khaki", "#7C7A4A"],
+  gri: ["طوسی", "Grey", "#9A9CA3"],
+  grimelanj: ["طوسی ملانژ", "Grey Melange", "#B9BBC0"],
+  antrasit: ["ذغالی", "Anthracite", "#3B3E44"],
+  fume: ["دودی", "Smoke", "#5F6168"],
+  lacivert: ["سرمه‌ای", "Navy", "#1F2A4D"],
+  aciklacivert: ["سرمه‌ای روشن", "Light Navy", "#3D4E7E"],
+  mavi: ["آبی", "Blue", "#2F6DB5"],
+  acikmavi: ["آبی روشن", "Light Blue", "#8DB7E3"],
+  indigo: ["نیلی", "Indigo", "#3B3F8F"],
+  turkuaz: ["فیروزه‌ای", "Turquoise", "#2BB3B1"],
+  yesil: ["سبز", "Green", "#2E8B57"],
+  koyuyesil: ["سبز تیره", "Dark Green", "#1F4D36"],
+  mint: ["سبز نعنایی", "Mint", "#A8DCC5"],
+  kirmizi: ["قرمز", "Red", "#C8202F"],
+  bordo: ["زرشکی", "Burgundy", "#6D1A2A"],
+  pembe: ["صورتی", "Pink", "#EFA3B8"],
+  pudra: ["پودری", "Powder", "#E9C3C0"],
+  fusya: ["سرخابی", "Fuchsia", "#C2187A"],
+  mor: ["بنفش", "Purple", "#6B3FA0"],
+  lila: ["یاسی", "Lilac", "#B9A3D6"],
+  sari: ["زرد", "Yellow", "#F2C230"],
+  hardal: ["خردلی", "Mustard", "#C99A1E"],
+  turuncu: ["نارنجی", "Orange", "#E8742A"],
+  mercan: ["مرجانی", "Coral", "#F07A6A"],
+  altin: ["طلایی", "Gold", "#C9A44C"],
+  gumus: ["نقره‌ای", "Silver", "#C3C6CC"],
+};
+const colorKey = (name: string) =>
+  name.toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/ç/g, "c").replace(/ğ/g, "g").replace(/ö/g, "o").replace(/ş/g, "s").replace(/ü/g, "u").replace(/[^a-z]/g, "");
 
 const TRENDYOL_IMAGE = /^https:\/\/cdn\.dsmcdn\.com\/[^\s"'<>]+$/;
 const usableImage = (u: string) => TRENDYOL_IMAGE.test(u) || LOCAL_IMAGE.test(u);
@@ -144,6 +188,13 @@ export function buildStory(input: StoryInput): Story {
     salePrice,
     ...(before ? { before } : {}),
     ask: "موجودی، سایز و رنگ: دایرکت",
+    colors:
+      (input.facts.colors?.length ?? 0) > 1
+        ? input.facts.colors!.slice(0, 12).map((c) => {
+            const known = COLOR_NAMES[colorKey(c.name)];
+            return known ? { fa: known[0], en: known[1], hex: known[2] } : { fa: c.name, en: c.name };
+          })
+        : [],
     details,
     delivery,
     footer,

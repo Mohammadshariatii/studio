@@ -102,4 +102,14 @@ describe("استوری تک‌کالا", () => {
       details: ["Runs small · Size up", "Slim Fit"],
     });
   });
+
+  it("رنگ‌های کالا با اسم فارسی و انگلیسی و رنگ دایره", () => {
+    const facts = { colors: ["Siyah", "Bordo", "Lacivert", "Gri Melanj", "Koyu Yeşil", "Zümrüt"].map((name) => ({ name, price: 1 })) };
+    const s = buildStory({ ...base, facts });
+    expect(s.colors.map((c) => c.fa)).toEqual(["مشکی", "زرشکی", "سرمه‌ای", "طوسی ملانژ", "سبز تیره", "Zümrüt"]);
+    expect(s.colors.map((c) => c.en)).toEqual(["Black", "Burgundy", "Navy", "Grey Melange", "Dark Green", "Zümrüt"]);
+    expect(s.colors[0]!.hex).toBe("#111111");
+    expect(s.colors[5]!.hex).toBeUndefined();
+    expect(buildStory({ ...base, facts: { colors: [{ name: "Siyah", price: 1 }] } }).colors).toEqual([]);
+  });
 });

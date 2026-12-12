@@ -467,6 +467,7 @@ summary { cursor: pointer; font-weight: 600; }
 .story-themes button { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); }
 .story-layouts button[aria-checked="true"], .story-themes button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
+.colors-check { margin: 0 0 10px; font-size: .9rem; }
 .bg-row { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
 .bg-row label { margin: 0; }
 .bg-row input[type="color"] { width: 44px; height: 32px; padding: 2px; border-radius: 8px; }
@@ -1337,6 +1338,7 @@ function renderStory(s: Story): string {
       <button type="button" role="radio" aria-checked="false" data-layout="full">تمام‌قد</button>
       <button type="button" role="radio" aria-checked="false" data-layout="overlay">متن روی عکس</button>
     </div>
+    ${s.colors.length ? `<label class="check colors-check"><input type="checkbox" id="story-colors" checked> رنگ‌های کالا روی عکس (${s.colors.length})</label>` : ""}
     <div class="bg-row">
       <label for="story-bg">رنگ پس‌زمینه</label>
       <input type="color" id="story-bg" value="#FFFFFF">
@@ -1389,7 +1391,7 @@ const storyScript = `
     dark: { bg: ["#16161A", "#1E1E23"], ink: "#F3F3F5", muted: "#9C9CA6", accent: "#C9A86A", card: "#26262C", chip: "rgba(255,255,255,0)", chipLine: "#4A4A52", badge: "#C9A86A", badgeInk: "#16161A", radius: 22, shadow: "rgba(0,0,0,.5)", price: "line", lang: "fa" },
     minimal: { bg: ["#FFFFFF", "#FFFFFF"], ink: "#111111", muted: "#8C8C8C", accent: "#111111", card: "#F3F3F3", chip: "rgba(0,0,0,0)", chipLine: "#111111", badge: "#111111", badgeInk: "#FFFFFF", radius: 0, shadow: null, price: "plain", lang: "en" },
   };
-  let themeId = "minimal", layout = "one", customBg = null;
+  let themeId = "minimal", layout = "one", customBg = null, showColors = S.colors.length > 1;
   const chosen = [S.images[0] || null, S.images[1] || S.images[0] || null];
   const cache = new Map();
   const photos = [null, null];
@@ -1466,6 +1468,37 @@ const storyScript = `
     return y;
   }
 
+  // ردیف دایره‌های رنگ کالا با اسم زیرشان؛ بیش از ۸ رنگ: ۷ تا و «+N». dry فقط ارتفاع را می‌دهد.
+  function colorRow(y, t, dry) {
+    if (!showColors || S.colors.length < 2) return y;
+    const en = t.lang === "en";
+    let list = S.colors.map((c) => ({ label: en ? c.en.toUpperCase() : c.fa, hex: c.hex }));
+    if (list.length > 8) { const more = list.length - 7; list = list.slice(0, 7); list.push({ label: "+" + more, hex: null, more: true }); }
+    const font = en ? SANS(600, 20) : FA(600, 24), track = en ? 2 : 0, r = 24, gap = 22, rowH = 2 * r + 46;
+    const items = list.map((c) => ({ ...c, w: Math.max(2 * r, width(c.label, font, track)) }));
+    const rows = [[]]; let rowW = 0;
+    for (const c of items) {
+      if (rows[rows.length - 1].length && rowW + gap + c.w > 960) { rows.push([]); rowW = 0; }
+      rows[rows.length - 1].push(c); rowW += (rowW ? gap : 0) + c.w;
+    }
+    if (dry) return y + rows.length * rowH + 22;
+    for (const row of rows) {
+      const total = row.reduce((a, c) => a + c.w, 0) + gap * (row.length - 1);
+      let x = en ? W / 2 - total / 2 : W / 2 + total / 2;
+      for (const c of row) {
+        const cx = en ? x + c.w / 2 : x - c.w / 2;
+        ctx.beginPath(); ctx.arc(cx, y + r, r, 0, 7);
+        if (c.hex) { ctx.fillStyle = c.hex; ctx.fill(); }
+        ctx.strokeStyle = t.chipLine; ctx.lineWidth = 2; ctx.stroke();
+        if (c.more) text(c.label, cx, y + r + 9, en ? SANS(600, 24) : FA(700, 26), t.ink, "ltr");
+        else text(c.label, cx, y + 2 * r + 34, font, t.muted, en ? "ltr" : "rtl", track);
+        x += en ? c.w + gap : -(c.w + gap);
+      }
+      y += rowH;
+    }
+    return y + 22;
+  }
+
   // نام، برچسب‌ها، قیمت و خط تحویل. dry فقط ارتفاع را می‌دهد.
   function textBlock(y, t, dry) {
     const en = t.lang === "en";
@@ -1482,6 +1515,7 @@ const storyScript = `
     if (en) y += 30;
     const items = [L.ask, ...(layout === "one" ? L.details.slice(0, 1) : L.details)].map((x) => (en ? x.toUpperCase() : isolate(x)));
     y = chips(items, y + 10, t, dry) + 16;
+    y = colorRow(y, t, dry);
     if (L.before) {
       const was = en ? L.before.price + " TOMAN" : "قبلاً " + L.before.price + " تومان";
       const f = en ? SANS(400, 32) : FA(500, 36);
@@ -1689,6 +1723,8 @@ const storyScript = `
     refresh();
   });
   bgInput.addEventListener("input", () => { customBg = bgInput.value; draw(); });
+  const colorsBox = document.getElementById("story-colors");
+  if (colorsBox) colorsBox.addEventListener("change", () => { showColors = colorsBox.checked; draw(); });
   document.getElementById("story-bg-reset").addEventListener("click", () => { customBg = null; bgInput.value = THEMES[themeId].bg[0]; draw(); });
 
   function bindThumb(t) {
