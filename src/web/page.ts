@@ -464,11 +464,12 @@ summary { cursor: pointer; font-weight: 600; }
 .story-formats button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
 .story-layouts, .story-themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px; border-radius: 12px; background: var(--canvas); margin-bottom: 10px; }
 .story-layouts button, .story-themes button { margin: 0; padding: 7px 4px; background: none; color: var(--muted); font-size: .82rem; line-height: 1.4; }
+.story-side .story-themes { grid-template-columns: repeat(5, 1fr); }
 .story-themes button { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); }
 .story-layouts button[aria-checked="true"], .story-themes button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
 .colors-check { margin: 0 0 10px; font-size: .9rem; }
-.bg-row { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.bg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 10px; }
 .bg-row label { margin: 0; }
 .bg-row input[type="color"] { width: 44px; height: 32px; padding: 2px; border-radius: 8px; }
 .photo-strip { border: 0; padding: 0; margin: 0 0 10px; }
@@ -1327,6 +1328,7 @@ function renderStory(s: Story): string {
         ["navy", "سرمه‌ای", "linear-gradient(#1F2547,#2B3264)"],
         ["dark", "تیره و طلایی", "#17171A"],
         ["minimal", "مینیمال انگلیسی", "#FFFFFF"],
+        ["minimal-dark", "مینیمال مشکی", "#0F0F10"],
       ]
         .map(([id, label, bg]) => `<button type="button" role="radio" aria-checked="${id === "minimal"}" data-theme="${id}"><span class="swatch" style="background:${bg}"></span>${label}</button>`)
         .join("")}
@@ -1342,7 +1344,9 @@ function renderStory(s: Story): string {
     <div class="bg-row">
       <label for="story-bg">رنگ پس‌زمینه</label>
       <input type="color" id="story-bg" value="#FFFFFF">
-      <button type="button" id="story-bg-reset" class="link-button">رنگ خود تم</button>
+      <label for="story-accent">رنگ تأکید</label>
+      <input type="color" id="story-accent" value="#111111">
+      <button type="button" id="story-bg-reset" class="link-button">رنگ‌های خود تم</button>
     </div>
     ${s.images.length ? strip(1, "عکس اصلی") + strip(2, "عکس دوم") : ""}
     <p class="muted" id="story-status">در حال ساختن…</p>
@@ -1390,8 +1394,9 @@ const storyScript = `
     navy: { bg: ["#1F2547", "#2E3568"], ink: "#FFFFFF", muted: "#B9BEDF", accent: "#F7C46C", card: "#2A3060", chip: "rgba(255,255,255,.08)", chipLine: "rgba(255,255,255,.28)", badge: "#F7C46C", badgeInk: "#1F2547", radius: 40, shadow: "rgba(0,0,0,.35)", price: "pill", lang: "fa" },
     dark: { bg: ["#16161A", "#1E1E23"], ink: "#F3F3F5", muted: "#9C9CA6", accent: "#C9A86A", card: "#26262C", chip: "rgba(255,255,255,0)", chipLine: "#4A4A52", badge: "#C9A86A", badgeInk: "#16161A", radius: 22, shadow: "rgba(0,0,0,.5)", price: "line", lang: "fa" },
     minimal: { bg: ["#FFFFFF", "#FFFFFF"], ink: "#111111", muted: "#8C8C8C", accent: "#111111", card: "#F3F3F3", chip: "rgba(0,0,0,0)", chipLine: "#111111", badge: "#111111", badgeInk: "#FFFFFF", radius: 0, shadow: null, price: "plain", lang: "en" },
+    "minimal-dark": { bg: ["#0F0F10", "#0F0F10"], ink: "#F5F5F5", muted: "#9A9A9E", accent: "#F5F5F5", card: "#1C1C1E", chip: "rgba(0,0,0,0)", chipLine: "#F5F5F5", badge: "#F5F5F5", badgeInk: "#0F0F10", radius: 0, shadow: null, price: "plain", lang: "en" },
   };
-  let themeId = "minimal", layout = "one", customBg = null, showColors = S.colors.length > 1;
+  let themeId = "minimal", layout = "one", customBg = null, customAccent = null, showColors = S.colors.length > 1;
   const chosen = [S.images[0] || null, S.images[1] || S.images[0] || null];
   const cache = new Map();
   const photos = [null, null];
@@ -1399,6 +1404,11 @@ const storyScript = `
   const theme = () => {
     const t = { ...THEMES[themeId] };
     if (customBg) { t.bg = [customBg, customBg]; t.blobs = false; }
+    if (customAccent) {
+      // جایی که نشان تخفیف هم‌رنگ تأکید بوده (سرمه‌ای، تیره)، آن هم عوض می‌شود.
+      if (t.badge === THEMES[themeId].accent) { t.badge = customAccent; t.badgeInk = isDark(customAccent) ? "#FFFFFF" : "#1F2547"; }
+      t.accent = customAccent;
+    }
     if (layout === "overlay") Object.assign(t, { ink: "#FFFFFF", muted: "rgba(255,255,255,.82)", chip: "rgba(255,255,255,.14)", chipLine: "rgba(255,255,255,.45)" });
     return t;
   };
@@ -1411,6 +1421,7 @@ const storyScript = `
   const width = (t, font, track) => { ctx.font = font; spacing(track || 0); const w = ctx.measureText(t).width; spacing(0); return w; };
   const fit = (t, font, px, maxW, track) => { let s = px; while (s > 18 && width(t, font(s), track) > maxW) s -= 2; return font(s); };
   const isolate = (t) => t.replace(/[@A-Za-z0-9._+&·-]+(?: [@A-Za-z0-9._+&·-]+)*/g, (m) => "\\u2066" + m + "\\u2069");
+  const isDark = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 140; };
   const aspectOf = (ph) => (ph ? ph.sw / ph.sh : 2 / 3);
 
   // عکس به اندازه‌ی خودش در جعبه، وسط‌چین؛ جای واقعی را برمی‌گرداند.
@@ -1514,14 +1525,14 @@ const storyScript = `
     const en = t.lang === "en";
     const L = en ? S.en : S;
     const start = y;
-    if (en && S.en.before) { if (!dry) text(S.en.before.percentOff + "% OFF", W / 2, y + 26, SANS(700, 26), t.ink, "ltr", 8); y += 64; }
+    if (en && S.en.before) { if (!dry) text(S.en.before.percentOff + "% OFF", W / 2, y + 26, SANS(700, 26), t.accent, "ltr", 8); y += 64; }
     if (S.brand) {
       if (!dry) en ? text(S.brand.toUpperCase(), W / 2, y + 60, fit(S.brand.toUpperCase(), (s) => SERIF(400, s), 84, 940, 6), t.ink, "ltr", 6)
                    : text(S.brand, W / 2, y + 48, fit(S.brand, (s) => FA(800, s), 56, 940), t.ink, "ltr");
       y += en ? 84 : 60;
     }
     if (S.name) { if (!dry) text(S.name, W / 2, y + 30, fit(S.name, (s) => (en ? SANS(400, s) : FA(500, s)), 34, 940, en ? 1 : 0), t.muted, "ltr", en ? 1 : 0); y += 50; }
-    if (en && !dry) { ctx.fillStyle = t.ink; ctx.fillRect(W / 2 - 40, y + 4, 80, 2); }
+    if (en && !dry) { ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - 40, y + 4, 80, 2); }
     if (en) y += 30;
     const items = [L.ask, ...(layout === "one" ? L.details.slice(0, 1) : L.details)].map((x) => (en ? x.toUpperCase() : isolate(x)));
     y = chips(items, y + 10, t, dry) + 16;
@@ -1532,7 +1543,7 @@ const storyScript = `
       if (!dry) {
         text(was, W / 2, y + 34, f, t.muted, en ? "ltr" : "rtl", en ? 2 : 0);
         const ww = width(was, f, en ? 2 : 0);
-        ctx.strokeStyle = en ? t.ink : t.badge; ctx.lineWidth = en ? 2 : 4;
+        ctx.strokeStyle = en ? t.accent : t.badge; ctx.lineWidth = en ? 2 : 4;
         ctx.beginPath(); ctx.moveTo(W / 2 - ww / 2, y + 22); ctx.lineTo(W / 2 + ww / 2, y + 22); ctx.stroke();
       }
       y += 56;
@@ -1559,7 +1570,8 @@ const storyScript = `
       ctx.save(); if (t.shadow) { ctx.shadowColor = t.shadow; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12; }
       round(W / 2 - cw / 2, y, cw, h, pill ? h / 2 : 44); ctx.fillStyle = pill ? t.accent : "#FFFFFF"; ctx.fill(); ctx.restore();
       if (!pill) { ctx.save(); round(W / 2 - cw / 2, y, cw, h, 44); ctx.clip(); ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - cw / 2, y + h - 10, cw, 10); ctx.restore(); }
-      var numColor = pill ? "#1F2547" : "#353A6B", unitColor = pill ? "rgba(31,37,71,.7)" : "#8E90B2";
+      const darkInk = pill && isDark(t.accent);
+      var numColor = pill ? (darkInk ? "#FFFFFF" : "#1F2547") : "#353A6B", unitColor = pill ? (darkInk ? "rgba(255,255,255,.8)" : "rgba(31,37,71,.7)") : "#8E90B2";
     } else if (t.price === "line") {
       ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - total / 2, y + h - 18, total, 3);
       var numColor = t.ink, unitColor = t.accent;
@@ -1725,7 +1737,9 @@ const storyScript = `
     canvas.style.aspectRatio = "1080 / " + H;
     draw();
   });
-  radios(".story-themes [role=radio]", (b) => { themeId = b.dataset.theme; customBg = null; bgInput.value = THEMES[themeId].bg[0]; refresh(); });
+  const accentInput = document.getElementById("story-accent");
+  const resetPickers = () => { customBg = null; customAccent = null; bgInput.value = THEMES[themeId].bg[0]; accentInput.value = THEMES[themeId].accent; };
+  radios(".story-themes [role=radio]", (b) => { themeId = b.dataset.theme; resetPickers(); refresh(); });
   radios(".story-layouts [role=radio]", (b) => {
     layout = b.dataset.layout;
     const second = document.querySelector('.photo-strip[data-slot="2"]');
@@ -1735,7 +1749,8 @@ const storyScript = `
   bgInput.addEventListener("input", () => { customBg = bgInput.value; draw(); });
   const colorsBox = document.getElementById("story-colors");
   if (colorsBox) colorsBox.addEventListener("change", () => { showColors = colorsBox.checked; draw(); });
-  document.getElementById("story-bg-reset").addEventListener("click", () => { customBg = null; bgInput.value = THEMES[themeId].bg[0]; draw(); });
+  accentInput.addEventListener("input", () => { customAccent = accentInput.value; draw(); });
+  document.getElementById("story-bg-reset").addEventListener("click", () => { resetPickers(); draw(); });
 
   function bindThumb(t) {
     t.addEventListener("click", () => {
