@@ -136,6 +136,11 @@ export interface StudioStore {
   recordPriceSeen(productKey: string, day: string, priceKurus: number): void;
   /** قیمت‌های دیده‌شده‌ی یک کالا، جدیدترین روز اول. */
   listPriceSeen(productKey: string, limit: number): PriceSeen[];
+  insertOrder(order: Omit<Order, "id">): number;
+  /** همه‌ی سفارش‌ها، جدیدترین اول. */
+  listOrders(): Order[];
+  setOrderStatus(id: number, status: OrderStatus): void;
+  deleteOrder(id: number): void;
 }
 
 export interface PriceSeen {
@@ -147,4 +152,26 @@ export interface ProductExtra {
   brand?: string;
   images?: string;
   facts?: string;
+}
+
+export const ORDER_STATUSES = ["new", "ordered", "shipping", "arrived", "delivered", "cancelled"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** سفارش یک مشتری؛ قیمت فروش و تمام‌شده همان لحظه‌ی ثبت است (تومان). */
+export interface Order {
+  id: number;
+  createdAt: string;
+  title: string;
+  link: string;
+  categoryId: string;
+  customer: string;
+  contact: string;
+  size: string;
+  color: string;
+  quantity: number;
+  salePrice: number;
+  landedCost: number;
+  deposit: number;
+  status: OrderStatus;
+  note: string;
 }

@@ -1,5 +1,8 @@
 import {
   isSaleRounding,
+  ORDER_STATUSES,
+  type Order,
+  type OrderStatus,
   type Margin,
   type MarginTier,
   type ProductExtra,
@@ -51,6 +54,22 @@ export interface ProductInput {
   bestSizes?: string;
   /** برند، عکس‌ها و نشانه‌های صفحه، برای ساخت استوری از کالای ذخیره‌شده. */
   extra?: ProductExtra;
+}
+
+/** فرم ثبت سفارش، همان‌طور که تایپ شده؛ قیمت تمام‌شده از پیش‌نویس می‌آید. */
+export interface OrderInput {
+  title?: string;
+  link?: string;
+  categoryId?: string;
+  customer: string;
+  contact?: string;
+  size?: string;
+  color?: string;
+  quantity?: string;
+  salePrice: string;
+  landedCost: number;
+  deposit?: string;
+  note?: string;
 }
 
 /** کالای ذخیره‌شده با قیمت همان لحظه (saved) و قیمت با نرخ و تنظیمات امروز (today). */
@@ -264,6 +283,100 @@ export function createStudio({ store, clock }: StudioDeps) {
     },
 
     getShop: () => store.getShop(),
+
+    /** قیمت فروش و تمام‌شده‌ی همین لحظه برای فرم سفارش (روش اولی که قیمت فروش دارد). */
+    orderDraft(input: PriceInput): { salePrice: number; landedCost: number } {
+      const route = this.priceProduct(input).routes.find((r) => r.sale);
+      if (!route?.sale) throw new UserError("این کالا هنوز قیمت فروش ندارد (کرایه‌اش استعلامی است).");
+      return { salePrice: route.sale.salePrice, landedCost: route.sale.landedCost };
+    },
+
+    /** ثبت سفارش مشتری؛ شناسه‌اش را برمی‌گرداند. */
+    createOrder(input: OrderInput): number {
+      const customer = (input.customer ?? "").trim();
+      if (!customer) throw new UserError("اسم مشتری را بنویس.");
+      const link = (input.link ?? "").trim();
+      if (link && !/^https?:\/\//i.test(link)) throw new UserError("لینک کالا باید با http یا https شروع شود.");
+      const quantity = toMinorUnits(blank(input.quantity) ? "1" : input.quantity, 0);
+      if (quantity < 1 || quantity > 99) throw new UserError("تعداد باید بین ۱ و ۹۹ باشد.");
+      const salePrice = toMinorUnits(input.salePrice, 0);
+      if (salePrice <= 0) throw new UserError("قیمت فروش را بنویس.");
+      const deposit = blank(input.deposit) ? 0 : toMinorUnits(input.deposit, 0);
+      const text = (v: string | undefined, max: number) => (v ?? "").trim().slice(0, max);
+      return store.insertOrder({
+        createdAt: clock().toISOString(),
+        title: text(input.title, 200),
+        link,
+        categoryId: text(input.categoryId, 40),
+        customer: customer.slice(0, 80),
+        contact: text(input.contact, 80),
+        size: text(input.size, 20),
+        color: text(input.color, 40),
+        quantity,
+        salePrice,
+        landedCost: Math.max(0, Math.round(input.landedCost || 0)),
+        deposit,
+        status: "new",
+        note: text(input.note, 300),
+      });
+    },
+
+    /** سفارش‌ها، جدیدترین اول، با مانده‌ی هر کدام. */
+    listOrders(): (Order & { remaining: number })[] {
+      return store.listOrders().map((o) => ({ ...o, remaining: o.salePrice * o.quantity - o.deposit }));
+    },
+
+    setOrderStatus(id: number, status: string) {
+      if (!(ORDER_STATUSES as readonly string[]).includes(status)) throw new UserError(`وضعیت ناشناخته: ${status}`);
+      store.setOrderStatus(id, status as OrderStatus);
+    },
+
+    deleteOrder: (id: number) => store.deleteOrder(id),
+
+    /** پیام آماده برای واسطه: همه‌ی سفارش‌های «ثبت شد»، قدیمی‌ترین اول. */
+    intermediaryMessage(): { text: string; ids: number[] } {
+      const fresh = store.listOrders().filter((o) => o.status === "new").reverse();
+      const fa = new Intl.NumberFormat("fa-IR");
+      const items = fresh.map((o, i) =>
+        [
+          `${fa.format(i + 1)}) ${o.title || "کالا"}`,
+          o.link && `لینک: ${o.link}`,
+          [o.size && `سایز: ${o.size}`, o.color && `رنگ: ${o.color}`, `تعداد: ${fa.format(o.quantity)}`].filter(Boolean).join(" | "),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+      return { text: items.length ? `سلام، سفارش‌های جدید:\n\n${items.join("\n\n")}` : "", ids: fresh.map((o) => o.id) };
+    },
+
+    /** سفارش‌هایی که برای واسطه فرستاده شدند. */
+    markOrdered(ids: number[]) {
+      const fresh = new Set(store.listOrders().filter((o) => o.status === "new").map((o) => o.id));
+      for (const id of ids) if (fresh.has(id)) store.setOrderStatus(id, "ordered");
+    },
+
+    /** جمع ماه شمسی جاری (وقت تهران): سفارش‌های لغونشده. */
+    monthSummary() {
+      const month = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "long" });
+      // «آذر ۱۴۰۵»: اسم ماه، بعد سال.
+      const label = (d: Date) => {
+        const parts = month.formatToParts(d);
+        return `${parts.find((p) => p.type === "month")!.value} ${parts.find((p) => p.type === "year")!.value}`;
+      };
+      const current = label(clock());
+      const list = store.listOrders().filter((o) => o.status !== "cancelled" && label(new Date(o.createdAt)) === current);
+      const sum = (f: (o: Order) => number) => list.reduce((a, o) => a + f(o), 0);
+      const sales = sum((o) => o.salePrice * o.quantity);
+      const deposits = sum((o) => o.deposit);
+      return {
+        month: current,
+        orders: list.length,
+        sales,
+        profit: sum((o) => (o.salePrice - o.landedCost) * o.quantity),
+        deposits,
+        remaining: sales - deposits,
+      };
+    },
 
     /** مشخصات صفحه؛ هر خانه تا ۶۰ نویسه، خالی یعنی روی استوری نیاید. */
     saveShop(input: ShopProfile) {

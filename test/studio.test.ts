@@ -728,4 +728,96 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(s.priceHistory("https://www.trendyol.com/sr?q=x")).toEqual([]);
     });
   });
+
+  describe("سفارش‌ها", () => {
+    const at = (iso: string) => () => new Date(iso);
+    const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };
+    const order = (over: Record<string, unknown> = {}) => ({
+      title: "U.S. Polo Belo",
+      link: "https://www.trendyol.com/us-polo/belo-p-1",
+      categoryId: "shoes",
+      customer: "سارا",
+      contact: "@sara",
+      size: "38",
+      color: "مشکی",
+      quantity: "1",
+      salePrice: "15990000",
+      landedCost: 14_200_000,
+      deposit: "5000000",
+      note: "",
+      ...over,
+    });
+
+    it("پیش‌نویس سفارش: قیمت فروش و تمام‌شده‌ی همین لحظه", () => {
+      const draft = studio().orderDraft(shoes);
+      expect(draft.salePrice).toBe(15_990_000);
+      expect(draft.landedCost).toBe(13_558_000);
+      expect(() => studio().orderDraft({ sourcePrice: "100", categoryId: "perfume" })).toThrow(UserError);
+    });
+
+    it("ثبت، فهرست (جدیدترین اول) و مانده‌ی هر سفارش", () => {
+      const store = makeStore();
+      createStudio({ store, clock: at("2026-12-05T10:00:00+03:30") }).createOrder(order());
+      const s = createStudio({ store, clock: at("2026-12-06T10:00:00+03:30") });
+      s.createOrder(order({ customer: "مریم", quantity: "۲", salePrice: "۱۵٬۹۹۰٬۰۰۰", deposit: "" }));
+      const list = s.listOrders();
+      expect(list.map((o) => o.customer)).toEqual(["مریم", "سارا"]);
+      expect(list[0]).toMatchObject({ quantity: 2, salePrice: 15_990_000, deposit: 0, remaining: 31_980_000, status: "new" });
+      expect(list[1]).toMatchObject({ remaining: 10_990_000 });
+    });
+
+    it("اسم مشتری لازم است؛ تعداد و مبلغ باید درست باشند", () => {
+      const s = studio();
+      expect(() => s.createOrder(order({ customer: " " }))).toThrow(UserError);
+      expect(() => s.createOrder(order({ quantity: "0" }))).toThrow(UserError);
+      expect(() => s.createOrder(order({ salePrice: "abc" }))).toThrow(UserError);
+      expect(() => s.createOrder(order({ link: "javascript:alert(1)" }))).toThrow(UserError);
+    });
+
+    it("وضعیت عوض می‌شود؛ وضعیت ناشناخته نه", () => {
+      const s = studio();
+      const id = s.createOrder(order());
+      s.setOrderStatus(id, "arrived");
+      expect(s.listOrders()[0]!.status).toBe("arrived");
+      expect(() => s.setOrderStatus(id, "lost")).toThrow(UserError);
+      s.deleteOrder(id);
+      expect(s.listOrders()).toEqual([]);
+    });
+
+    it("پیام واسطه فقط برای سفارش‌های تازه؛ بعد از «ارسال شد» همه «سفارش به واسطه» می‌شوند", () => {
+      const s = studio();
+      const a = s.createOrder(order());
+      s.createOrder(order({ title: "Puma Speedcat", link: "https://www.trendyol.com/puma/x-p-2", size: "41", color: "قرمز", quantity: "2" }));
+      const c = s.createOrder(order({ title: "قدیمی" }));
+      s.setOrderStatus(c, "delivered");
+      const msg = s.intermediaryMessage();
+      expect(msg.ids).toHaveLength(2);
+      expect(msg.text).toContain("https://www.trendyol.com/puma/x-p-2");
+      expect(msg.text).toContain("سایز: 41 | رنگ: قرمز | تعداد: ۲");
+      expect(msg.text).not.toContain("قدیمی");
+      s.markOrdered(msg.ids);
+      expect(s.listOrders().find((o) => o.id === a)!.status).toBe("ordered");
+      expect(s.intermediaryMessage().ids).toEqual([]);
+    });
+
+    it("جمع ماه شمسی جاری: سفارش‌های لغونشده", () => {
+      const store = makeStore();
+      // ۳۰ آبان ۱۴۰۵ (ماه قبل) و ۱۴ و ۱۵ آذر.
+      createStudio({ store, clock: at("2026-11-21T10:00:00+03:30") }).createOrder(order());
+      const s = createStudio({ store, clock: at("2026-12-06T10:00:00+03:30") });
+      s.createOrder(order());
+      const x = s.createOrder(order({ quantity: "2", deposit: "" }));
+      const gone = s.createOrder(order());
+      s.setOrderStatus(gone, "cancelled");
+      s.setOrderStatus(x, "delivered");
+      expect(s.monthSummary()).toEqual({
+        month: "آذر ۱۴۰۵",
+        orders: 2,
+        sales: 15_990_000 * 3,
+        profit: (15_990_000 - 14_200_000) * 3,
+        deposits: 5_000_000,
+        remaining: 15_990_000 * 3 - 5_000_000,
+      });
+    });
+  });
 });

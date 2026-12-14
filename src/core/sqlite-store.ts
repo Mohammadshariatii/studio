@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { isSaleRounding } from "./model.ts";
 import type {
+  Order,
+  OrderStatus,
   ProductExtra,
   Category,
   MarginTier,
@@ -173,6 +175,40 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     listProducts() {
       return db.prepare("SELECT * FROM products ORDER BY saved_at DESC, id DESC").all().map(rowToProduct);
     },
+    insertOrder(o) {
+      const r = db
+        .prepare(
+          `INSERT INTO orders (created_at, title, link, category_id, customer, contact, size, color, quantity, sale_price, landed_cost, deposit, status, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(o.createdAt, o.title, o.link, o.categoryId, o.customer, o.contact, o.size, o.color, o.quantity, o.salePrice, o.landedCost, o.deposit, o.status, o.note);
+      return Number(r.lastInsertRowid);
+    },
+    listOrders() {
+      return db.prepare("SELECT * FROM orders ORDER BY created_at DESC, id DESC").all().map((r) => ({
+        id: Number(r.id),
+        createdAt: String(r.created_at),
+        title: String(r.title),
+        link: String(r.link),
+        categoryId: String(r.category_id),
+        customer: String(r.customer),
+        contact: String(r.contact),
+        size: String(r.size),
+        color: String(r.color),
+        quantity: Number(r.quantity),
+        salePrice: Number(r.sale_price),
+        landedCost: Number(r.landed_cost),
+        deposit: Number(r.deposit),
+        status: String(r.status) as OrderStatus,
+        note: String(r.note),
+      }));
+    },
+    setOrderStatus(id, status) {
+      db.prepare("UPDATE orders SET status = ? WHERE id = ?").run(status, id);
+    },
+    deleteOrder(id) {
+      db.prepare("DELETE FROM orders WHERE id = ?").run(id);
+    },
     getShop() {
       const get = (k: string) => db.prepare("SELECT value FROM settings WHERE key = ?").get(k)?.value;
       return {
@@ -243,7 +279,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -259,6 +295,7 @@ function migrate(db: DatabaseSync) {
   migrateToV11(db);
   migrateToV12(db);
   migrateToV13(db);
+  migrateToV14(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -274,6 +311,33 @@ function rowToProduct(row: Record<string, unknown>): StoredProduct {
     input: JSON.parse(String(row.input)),
     saved: JSON.parse(String(row.saved)),
   };
+}
+
+/** نسخه‌ی ۱۴ (۲۱ آذر ۱۴۰۵): سفارش‌های مشتری‌ها (ticket ۱۸). */
+function migrateToV14(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 14) return;
+  db.exec(`
+    BEGIN;
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      title TEXT NOT NULL,
+      link TEXT NOT NULL,
+      category_id TEXT NOT NULL,
+      customer TEXT NOT NULL,
+      contact TEXT NOT NULL,
+      size TEXT NOT NULL,
+      color TEXT NOT NULL,
+      quantity INTEGER NOT NULL,
+      sale_price INTEGER NOT NULL,
+      landed_cost INTEGER NOT NULL,
+      deposit INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      note TEXT NOT NULL
+    );
+    PRAGMA user_version = 14;
+    COMMIT;
+  `);
 }
 
 /** نسخه‌ی ۱۳ (۲۱ آذر ۱۴۰۵): برند، عکس‌ها و نشانه‌های صفحه با کالا، برای ساخت استوری از «کالاها». */

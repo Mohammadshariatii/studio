@@ -1,5 +1,5 @@
 import { emptyShop } from "./story.ts";
-import type { Category, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
+import type { Category, Order, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
 import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
 
 /** ذخیره‌سازی در حافظه‌ی موقت، با داده‌ی اولیه؛ برای تست‌ها. */
@@ -13,6 +13,8 @@ export function createMemoryStore(): StudioStore {
   let nextId = 1;
   const seen = new Map<string, Map<string, number>>();
   let shop = { ...emptyShop };
+  let orders: Order[] = [];
+  let nextOrder = 1;
 
   return {
     getSettings: () => structuredClone(settings),
@@ -58,6 +60,18 @@ export function createMemoryStore(): StudioStore {
     getProduct: (id) => structuredClone(products.find((x) => x.id === id)),
     listProducts: () =>
       structuredClone(products).sort((a, b) => b.savedAt.localeCompare(a.savedAt) || b.id - a.id),
+    insertOrder(o) {
+      const id = nextOrder++;
+      orders.push({ ...o, id });
+      return id;
+    },
+    listOrders: () => orders.map((o) => ({ ...o })).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id),
+    setOrderStatus(id, status) {
+      orders = orders.map((o) => (o.id === id ? { ...o, status } : o));
+    },
+    deleteOrder(id) {
+      orders = orders.filter((o) => o.id !== id);
+    },
     getShop: () => ({ ...shop }),
     saveShop(next) {
       shop = { ...next };

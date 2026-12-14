@@ -245,4 +245,13 @@ describe("migration پایگاه داده", () => {
     raw.close();
     expect(createSqliteStore(path).listProducts()[0]).toMatchObject({ title: "قدیمی", extra: {} });
   });
+
+  it("نسخه‌ی ۱۴: جدول سفارش‌ها", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    createSqliteStore(path).close();
+    const raw = new DatabaseSync(path);
+    raw.exec("DROP TABLE orders; PRAGMA user_version = 13;");
+    raw.close();
+    expect(createSqliteStore(path).listOrders()).toEqual([]);
+  });
 });
