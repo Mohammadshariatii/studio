@@ -752,7 +752,7 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       const draft = studio().orderDraft(shoes);
       expect(draft.salePrice).toBe(15_990_000);
       expect(draft.landedCost).toBe(13_558_000);
-      expect(() => studio().orderDraft({ sourcePrice: "100", categoryId: "perfume" })).toThrow(UserError);
+      expect(() => studio().orderDraft({ sourcePrice: "0", categoryId: "shoes" })).toThrow(UserError);
     });
 
     it("ثبت، فهرست (جدیدترین اول) و مانده‌ی هر سفارش", () => {
