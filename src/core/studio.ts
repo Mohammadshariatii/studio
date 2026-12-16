@@ -7,6 +7,7 @@ import {
   type MarginTier,
   type ProductExtra,
   type RouteRate,
+  type MarketRate,
   type SavedRoutePrice,
   type StoredProduct,
   type StudioStore,
@@ -176,7 +177,8 @@ export type PricingWarning =
   | { kind: "estimated-shipping"; severity: "orange"; message: string }
   | { kind: "high-markup"; severity: "orange"; message: string }
   | { kind: "above-original"; severity: "red"; message: string }
-  | { kind: "own-margin-above-original"; severity: "orange"; message: string };
+  | { kind: "own-margin-above-original"; severity: "orange"; message: string }
+  | { kind: "market-moved"; severity: "orange"; movePercent: number; message: string };
 
 /** آخرین نرخ یک روش فعال و سنش. */
 export interface RouteRateStatus {
@@ -185,9 +187,12 @@ export interface RouteRateStatus {
   latest: RouteRate | undefined;
   ageDays: number | null;
   warning?: PricingWarning;
+  /** آخرین نرخ بازار (tgju) و اینکه نرخ واسطه چند درصد بالاتر از آن است. */
+  market?: { toman: number; day: string; fetchedAt: string; gapPercent: number };
 }
 
 const faNumber = new Intl.NumberFormat("fa-IR");
+const faDecimal1 = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 });
 const faDecimal = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
 
 /**
@@ -244,6 +249,8 @@ const SIMILAR_DISCOUNT_SHARE = 0.2;
 const VERDICT_RANK: Record<Verdict["level"], number> = { good: 0, ok: 1, check: 2, bad: 3 };
 
 export function createStudio({ store, clock }: StudioDeps) {
+  /** نرخ‌های بازار تا امروز، جدیدترین اول. */
+  const marketRates = (today: string) => store.listMarketRates(60).filter((m) => m.day <= today);
   return {
     listCategories: () => store.listCategories(),
 
@@ -420,24 +427,41 @@ export function createStudio({ store, clock }: StudioDeps) {
     /** آخرین نرخ هر روش فعال و سن آن به روز (به وقت تهران). */
     routeRateStatus(): RouteRateStatus[] {
       const today = tehranDate(clock());
+      const markets = marketRates(today);
+      const market = markets[0];
       return store
         .listRoutes()
         .filter((r) => r.active)
         .map((route) => {
           const latest = store.latestRouteRate(route.id, today);
-          const warning = latest && staleRateWarning(latest.date, today);
+          const warning = latest && rateWarning(latest, today, markets);
           return {
             routeId: route.id,
             routeName: route.name,
             latest,
             ageDays: latest ? daysBetween(latest.date, today) : null,
             ...(warning ? { warning } : {}),
+            ...(market
+              ? {
+                  market: {
+                    ...market,
+                    gapPercent: latest ? Math.round(((latest.toman - market.toman) / market.toman) * 100) : 0,
+                  },
+                }
+              : {}),
           };
         });
     },
 
     /** تاریخچه‌ی نرخ‌های یک روش، جدیدترین اول؛ همه نگه داشته می‌شوند، اینجا فقط تعداد آخرشان. */
     routeRateHistory: (routeId: string, limit = 10) => store.listRouteRates(routeId, limit),
+
+    /** نرخ لیر بازار آزاد (tgju) را برای امروز ثبت می‌کند؛ تومان برای هر لیر. */
+    recordMarketRate(toman: number) {
+      if (!Number.isInteger(toman) || toman <= 0) throw new UserError("نرخ بازار باید عدد مثبت باشد.");
+      const now = clock();
+      store.saveMarketRate({ day: tehranDate(now), toman, fetchedAt: now.toISOString() });
+    },
 
     /** نرخ روش امروز (به وقت تهران) را ثبت می‌کند. */
     setRouteRate(routeId: string, rawToman: string) {
@@ -572,6 +596,7 @@ export function createStudio({ store, clock }: StudioDeps) {
 
     priceProduct(input: PriceInput) {
       const today = tehranDate(clock());
+      const markets = marketRates(today);
       const kurus = toMinorUnits(input.sourcePrice, 2);
       if (kurus <= 0) throw new UserError("قیمت باید بیشتر از صفر باشد.");
       const originalKurus = blank(input.originalPrice) ? 0 : toMinorUnits(input.originalPrice, 2);
@@ -610,7 +635,7 @@ export function createStudio({ store, clock }: StudioDeps) {
           // کوروش × تومان‌برای‌هر‌لیر = صدم تومان؛ × ۱۰ = هزارم تومان.
           const goodsMilli = kurus * rate.toman * 10;
           const warnings: PricingWarning[] = [];
-          const stale = staleRateWarning(rate.date, today);
+          const stale = rateWarning(rate, today, markets);
           if (stale) warnings.push(stale);
           const base = {
             routeId: route.id,
@@ -752,6 +777,29 @@ function parseTiers(raw: TierInput[]): MarginTier[] {
     }
   }
   return tiers;
+}
+
+/** نرخ بازار تا این حد جابه‌جا شود، نرخ واسطه احتمالاً عوض شده. */
+const MARKET_MOVE_PERCENT = 2;
+
+/**
+ * هشدار نرخ واسطه. وقتی نرخ بازار تازه هست، فقط اگر بازار از روز ثبت نرخ واسطه
+ * ۲٪ یا بیشتر جابه‌جا شده هشدار می‌دهد (لازم نیست هر روز نرخ زد). بدون نرخ بازار تازه، هشدار سن نرخ.
+ */
+function rateWarning(rate: RouteRate, today: string, markets: MarketRate[]): PricingWarning | undefined {
+  const latest = markets[0];
+  // نرخ بازار همان روز (یا پیش از آن)؛ اگر نیست، معلوم نیست بازار از آن روز چقدر رفته.
+  const base = markets.find((m) => m.day <= rate.date);
+  if (!latest || !base || daysBetween(latest.day, today) > 1) return staleRateWarning(rate.date, today);
+  const movePercent = Math.round(((latest.toman - base.toman) / base.toman) * 1000) / 10;
+  if (Math.abs(movePercent) < MARKET_MOVE_PERCENT) return undefined;
+  const dir = movePercent > 0 ? "بالا رفته" : "پایین آمده";
+  return {
+    kind: "market-moved",
+    severity: "orange",
+    movePercent,
+    message: `لیر بازار از روز ثبت این نرخ ${faDecimal1.format(Math.abs(movePercent))}٪ ${dir}؛ نرخ تازه را از واسطه بپرس.`,
+  };
 }
 
 function staleRateWarning(rateDate: string, today: string): PricingWarning | undefined {

@@ -78,6 +78,8 @@ export interface PageState {
   settingsMessage?: { ok: boolean; text: string };
   rates: RateStatusView[];
   rateError?: string;
+  /** آخرین تلاش برای گرفتن نرخ بازار (tgju) نشد. */
+  marketError?: string;
   values: FormValues;
   /** پیام افزونه، مثلاً اینکه از صفحه چه خوانده شد یا چه خوانده نشد. */
   note?: string;
@@ -557,6 +559,9 @@ summary { cursor: pointer; font-weight: 600; }
 .rate-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; background: none; }
 .rate-form input { flex: 1; }
 .rate-form button { width: auto; margin: 0; padding: 11px 18px; }
+.market-form { padding: 0; border: 0; margin: 4px 0 0; background: none; }
+.market-form button { width: auto; margin: 0; padding: 6px 12px; font-size: .85rem; background: none; color: var(--accent); border: 1px solid var(--line); }
+#rates .muted { color: var(--muted); font-size: .85rem; margin: 4px 0; }
 .qr { width: 200px; margin: 12px auto 4px; padding: 10px; background: #fff; border-radius: 10px; }
 .qr svg { display: block; width: 100%; height: auto; }
 .addr { text-align: center; font-weight: 700; font-size: 1.1rem; margin: 4px 0 12px; }
@@ -624,7 +629,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
 
   <button id="price-submit" type="submit">حساب کن</button>
 </form>
-<div id="rates">${state.rates.map(renderRateStatus).join("")}</div>
+<div id="rates">${state.rates.map((r) => renderRateStatus(r, state.marketError)).join("")}</div>
 </div>
 <div id="results" aria-live="polite">${renderResults(state)}</div>
 ${renderSide(state)}
@@ -941,21 +946,43 @@ function renderRateBanner(state: PageState): string {
   return `<p class="card warn"><a href="#rates">${lines} ↓</a></p>`;
 }
 
-function renderRateStatus(s: RateStatusView): string {
+/** ساعت گرفتن نرخ بازار به وقت تهران؛ اگر امروز نیست، تاریخ هم. */
+function marketTime(iso: string): string {
+  const d = new Date(iso);
+  const opts = { timeZone: "Asia/Tehran" } as const;
+  const day = d.toLocaleDateString("fa-IR", opts);
+  const time = d.toLocaleTimeString("fa-IR", { ...opts, hour: "2-digit", minute: "2-digit" });
+  return day === new Date().toLocaleDateString("fa-IR", opts) ? `ساعت ${time}` : `${day} ساعت ${time}`;
+}
+
+function renderRateStatus(s: RateStatusView, marketError?: string): string {
   const current = s.latest
     ? `${tomanFormat.format(s.latest.toman)} تومان، ${formatDate(s.latest.date)}`
     : "هنوز نرخی ثبت نشده";
+  const m = s.market;
+  const gap = m && s.latest
+    ? m.gapPercent === 0
+      ? "هم‌اندازه‌ی بازار"
+      : `${tomanFormat.format(Math.abs(m.gapPercent))}٪ ${m.gapPercent > 0 ? "بالاتر" : "پایین‌تر"} از بازار`
+    : "";
+  const market = `<div class="row"><span>لیر بازار (tgju)</span><span>${
+    m ? `${tomanFormat.format(m.toman)} تومان، ${marketTime(m.fetchedAt)}` : "هنوز گرفته نشده"
+  }</span></div>
+  ${gap ? `<div class="row"><span>نرخ واسطه</span><span>${gap}</span></div>` : ""}
+  ${marketError ? `<p class="muted">آخرین بار نشد: ${escapeHtml(marketError)}</p>` : ""}
+  <form class="market-form" method="post" action="/market-rate"><button type="submit">به‌روز کردن نرخ بازار</button></form>`;
   const warn = s.warning ? `<p class="warn">${escapeHtml(s.warning.message)}</p>` : "";
   const history = s.history
     .map((r) => `<div class="row"><span>${formatDate(r.date)}</span><span>${tomanFormat.format(r.toman)}</span></div>`)
     .join("");
   return `<section class="card">
-  <h2>نرخ امروز: ${escapeHtml(s.routeName)}</h2>
+  <h2>نرخ لیر: ${escapeHtml(s.routeName)}</h2>
   ${warn}
-  <div class="row"><span>آخرین نرخ</span><span>${current}</span></div>
+  <div class="row"><span>آخرین نرخ واسطه</span><span>${current}</span></div>
+  ${market}
   <form class="rate-form" method="post" action="/rate">
     <input type="hidden" name="routeId" value="${escapeHtml(s.routeId)}">
-    <input name="toman" inputmode="numeric" required placeholder="نرخ امروز (تومان برای هر لیر)" aria-label="نرخ امروز">
+    <input name="toman" inputmode="numeric" required placeholder="نرخ تازه‌ی واسطه (تومان)" aria-label="نرخ تازه‌ی واسطه">
     <button type="submit">ثبت</button>
   </form>
   ${history ? `<details><summary>تاریخچه‌ی نرخ‌ها</summary>${history}</details>` : ""}

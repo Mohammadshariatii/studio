@@ -234,6 +234,18 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         throw e;
       }
     },
+    saveMarketRate(rate) {
+      db.prepare(
+        `INSERT INTO market_rates (day, toman, fetched_at) VALUES (?, ?, ?)
+         ON CONFLICT (day) DO UPDATE SET toman = excluded.toman, fetched_at = excluded.fetched_at`,
+      ).run(rate.day, rate.toman, rate.fetchedAt);
+    },
+    listMarketRates(limit) {
+      return db
+        .prepare("SELECT day, toman, fetched_at FROM market_rates ORDER BY day DESC LIMIT ?")
+        .all(limit)
+        .map((r) => ({ day: String(r.day), toman: Number(r.toman), fetchedAt: String(r.fetched_at) }));
+    },
     recordPriceSeen(key, day, priceKurus) {
       db.prepare(
         `INSERT INTO price_seen (product_key, day, price_kurus) VALUES (?, ?, ?)
@@ -279,7 +291,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -296,6 +308,7 @@ function migrate(db: DatabaseSync) {
   migrateToV12(db);
   migrateToV13(db);
   migrateToV14(db);
+  migrateToV15(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -336,6 +349,21 @@ function migrateToV14(db: DatabaseSync) {
       note TEXT NOT NULL
     );
     PRAGMA user_version = 14;
+    COMMIT;
+  `);
+}
+
+/** نسخه‌ی ۱۵ (۲۵ آذر ۱۴۰۵): نرخ لیر بازار آزاد هر روز (tgju)، برای مقایسه با نرخ واسطه. */
+function migrateToV15(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 15) return;
+  db.exec(`
+    BEGIN;
+    CREATE TABLE IF NOT EXISTS market_rates (
+      day TEXT PRIMARY KEY,
+      toman INTEGER NOT NULL,
+      fetched_at TEXT NOT NULL
+    );
+    PRAGMA user_version = 15;
     COMMIT;
   `);
 }

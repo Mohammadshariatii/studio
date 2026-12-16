@@ -136,11 +136,24 @@ export interface StudioStore {
   recordPriceSeen(productKey: string, day: string, priceKurus: number): void;
   /** قیمت‌های دیده‌شده‌ی یک کالا، جدیدترین روز اول. */
   listPriceSeen(productKey: string, limit: number): PriceSeen[];
+  saveMarketRate(rate: MarketRate): void;
+  /** نرخ‌های بازار، جدیدترین روز اول. */
+  listMarketRates(limit: number): MarketRate[];
   insertOrder(order: Omit<Order, "id">): number;
   /** همه‌ی سفارش‌ها، جدیدترین اول. */
   listOrders(): Order[];
   setOrderStatus(id: number, status: OrderStatus): void;
   deleteOrder(id: number): void;
+}
+
+/** نرخ لیر بازار آزاد در یک روز (tgju)؛ گرفتن دوباره در همان روز جای قبلی را می‌گیرد. */
+export interface MarketRate {
+  /** YYYY-MM-DD به وقت تهران. */
+  day: string;
+  /** تومان برای هر لیر. */
+  toman: number;
+  /** لحظه‌ی گرفتن نرخ (ISO). */
+  fetchedAt: string;
 }
 
 export interface PriceSeen {

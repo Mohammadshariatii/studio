@@ -8,6 +8,7 @@ import { listingPreset, parseSimilarCards, saleSearchUrl, type SaleFind } from "
 import { bestSizes, parseProductFacts, productInsights } from "../core/insights.ts";
 import { buildStory } from "../core/story.ts";
 import { createImageStore } from "../core/images.ts";
+import { fetchMarketRate } from "../core/market-rate.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -56,6 +57,22 @@ const studio = createStudio({
 });
 
 const auth = createAuth(dbPath);
+
+// نرخ لیر بازار (tgju): هنگام روشن شدن و هر ساعت. سرورهای آزمایشی با STUDIO_MARKET_FETCH=off خاموشش می‌کنند.
+let marketError: string | undefined;
+async function refreshMarketRate() {
+  try {
+    studio.recordMarketRate(await fetchMarketRate());
+    marketError = undefined;
+  } catch (e) {
+    marketError = e instanceof Error ? e.message : String(e);
+    console.error("نرخ بازار گرفته نشد:", marketError);
+  }
+}
+if (process.env.STUDIO_MARKET_FETCH !== "off") {
+  void refreshMarketRate();
+  setInterval(() => void refreshMarketRate(), 60 * 60 * 1000).unref();
+}
 
 // پشتیبان جبرانی هنگام روشن شدن، و هر ساعت چک که اگر ۲۴ ساعت گذشته، پشتیبان بگیرد.
 await backupIfDue();
@@ -175,6 +192,13 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
         return sendPage(res, await settingsState({ ok: false, text: e.message }));
       }
       res.writeHead(303, { location: "/settings?phone=1#phone" }).end();
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/market-rate") {
+      await readBody(req);
+      await refreshMarketRate();
+      res.writeHead(303, { location: "/#rates" }).end();
       return;
     }
 
@@ -462,6 +486,7 @@ function baseState(): PageState {
     rates: studio
       .routeRateStatus()
       .map((s) => ({ ...s, history: studio.routeRateHistory(s.routeId) })),
+    ...(marketError ? { marketError } : {}),
     values: { ...emptyValues },
   };
 }

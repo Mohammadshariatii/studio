@@ -419,6 +419,71 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     });
   });
 
+  describe("نرخ بازار لیر (tgju)", () => {
+    const route = "intermediary-tr";
+    function withClock(start: string) {
+      let now = new Date(start);
+      const s = studio(() => now);
+      return { s, at: (iso: string) => (now = new Date(iso)) };
+    }
+
+    it("نرخ بازار کنار نرخ واسطه می‌آید، با فاصله‌ی درصدی", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      const st = s.routeRateStatus()[0]!;
+      expect(st.market).toEqual({ toman: 5610, day: "2026-12-05", fetchedAt: "2026-12-05T06:30:00.000Z", gapPercent: 16 });
+    });
+
+    it("بازار تکان نخورده: نرخ واسطه‌ی سه روز پیش هشدار ندارد", () => {
+      const { s, at } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      at("2026-12-08T10:00:00+03:30");
+      s.recordMarketRate(5650); // +۰٫۷٪
+      expect(s.routeRateStatus()[0]!.warning).toBeUndefined();
+      expect(s.priceProduct({ sourcePrice: "1000", categoryId: "shoes" }).routes[0]!.warnings).toEqual([]);
+    });
+
+    it("بازار ۲٪ یا بیشتر جابه‌جا شده: هشدار که نرخ واسطه را دوباره بپرس", () => {
+      const { s, at } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      at("2026-12-08T10:00:00+03:30");
+      s.recordMarketRate(5800); // +۳٫۴٪
+      const w = s.routeRateStatus()[0]!.warning;
+      expect(w).toEqual(expect.objectContaining({ kind: "market-moved", movePercent: 3.4 }));
+      expect(w!.message).toContain("۳٫۴٪ بالا رفته");
+      expect(s.priceProduct({ sourcePrice: "1000", categoryId: "shoes" }).routes[0]!.warnings[0]!.kind).toBe("market-moved");
+    });
+
+    it("پایین آمدن بازار هم گفته می‌شود", () => {
+      const { s, at } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      at("2026-12-06T10:00:00+03:30");
+      s.recordMarketRate(5440); // −۳٪
+      expect(s.routeRateStatus()[0]!.warning!.message).toContain("۳٪ پایین آمده");
+    });
+
+    it("نرخ تازه‌ی واسطه هشدار را برمی‌دارد", () => {
+      const { s, at } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      at("2026-12-08T10:00:00+03:30");
+      s.recordMarketRate(5800);
+      s.setRouteRate(route, "6700");
+      expect(s.routeRateStatus()[0]!.warning).toBeUndefined();
+    });
+
+    it("نرخ بازارِ روز ثبت نرخ واسطه نیست: همان هشدار سن نرخ", () => {
+      const { s } = withClock("2026-12-08T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      expect(s.routeRateStatus()[0]!.warning).toEqual(expect.objectContaining({ kind: "stale-route-rate", ageDays: 3 }));
+    });
+
+    it("نرخ بازار صفر یا منفی ثبت نمی‌شود", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      expect(() => s.recordMarketRate(0)).toThrow(UserError);
+      expect(s.routeRateStatus()[0]!.market).toBeUndefined();
+    });
+  });
+
   describe("حاشیه‌ی سود و قیمت فروش", () => {
     it("بدون سود دسته‌ای، درصد سود از پله‌ی قیمت تمام‌شده می‌آید: بالای ۸ میلیون ۱۷٪", () => {
       const r = intermediary(studio().priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }));

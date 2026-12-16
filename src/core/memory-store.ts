@@ -1,5 +1,5 @@
 import { emptyShop } from "./story.ts";
-import type { Category, Order, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
+import type { Category, MarketRate, Order, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
 import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
 
 /** ذخیره‌سازی در حافظه‌ی موقت، با داده‌ی اولیه؛ برای تست‌ها. */
@@ -12,6 +12,7 @@ export function createMemoryStore(): StudioStore {
   let products: StoredProduct[] = [];
   let nextId = 1;
   const seen = new Map<string, Map<string, number>>();
+  const market = new Map<string, MarketRate>();
   let shop = { ...emptyShop };
   let orders: Order[] = [];
   let nextOrder = 1;
@@ -76,6 +77,11 @@ export function createMemoryStore(): StudioStore {
     saveShop(next) {
       shop = { ...next };
     },
+    saveMarketRate(rate) {
+      market.set(rate.day, { ...rate });
+    },
+    listMarketRates: (limit) =>
+      [...market.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, limit).map((r) => ({ ...r })),
     recordPriceSeen(key, day, priceKurus) {
       if (!seen.has(key)) seen.set(key, new Map());
       seen.get(key)!.set(day, priceKurus);
