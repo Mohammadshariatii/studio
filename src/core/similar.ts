@@ -71,12 +71,45 @@ const SEARCH_WORD: Record<string, string> = {
 const GENDER_WORD: Record<string, string> = { erkek: "erkek", kadin: "kadın" };
 
 /** آدرس جست‌وجوی Trendyol برای «حراج‌های برند فلان در دسته‌ی فلان». */
-export function saleSearchUrl(input: { brand: string; categoryId: string; gender: string }): string {
+export function saleSearchUrl(input: { brand: string; categoryId: string; gender: string; minOff?: number }): string {
   const brand = input.brand.trim().replace(/\s+/g, " ");
   if (!brand) throw new UserError("اسم برند را بنویس.");
   if (brand.length > 60) throw new UserError("اسم برند خیلی بلند است.");
   const q = [GENDER_WORD[input.gender], brand, SEARCH_WORD[input.categoryId]].filter(Boolean).join(" ");
   return `https://www.trendyol.com/sr?${new URLSearchParams({ q })}`;
+}
+
+/** فرم «پیدا کردن حراج»: برند، دسته، برای چه کسی، و حداقل درصد آفی که می‌خواهی. */
+export interface SaleFind {
+  brand: string;
+  categoryId: string;
+  gender: string;
+  minOff: number;
+}
+
+/**
+ * فیلتر اول فهرست حراج. اگر این صفحه همان جست‌وجویی است که از فرم «پیدا کردن حراج» باز شد،
+ * برند، دسته و حداقل آفِ همان فرم؛ وگرنه فقط حدس از متن جست‌وجو.
+ */
+export function listingPreset(
+  source: string,
+  find: SaleFind | undefined,
+): { query?: string; categoryId?: string; brand?: string; minOff?: number } {
+  const guess = guessSearchFilter(source);
+  if (!find || !guess.query) return guess;
+  let fromForm: string | null = null;
+  try {
+    fromForm = new URL(saleSearchUrl(find)).searchParams.get("q");
+  } catch {
+    return guess;
+  }
+  if (fromForm?.toLocaleLowerCase("tr") !== guess.query.toLocaleLowerCase("tr")) return guess;
+  return {
+    query: guess.query,
+    ...(find.categoryId ? { categoryId: find.categoryId } : guess.categoryId ? { categoryId: guess.categoryId } : {}),
+    brand: find.brand.trim().replace(/\s+/g, " "),
+    minOff: find.minOff,
+  };
 }
 
 /** از آدرس صفحه‌ی جست‌وجوی Trendyol، متن جست‌وجو و دسته‌ای که احتمالاً دنبالش بوده. */

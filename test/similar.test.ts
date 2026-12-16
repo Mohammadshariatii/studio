@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SIMILAR, guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../src/core/similar.ts";
+import { MAX_SIMILAR, guessSearchFilter, listingPreset, parseSimilarCards, saleSearchUrl } from "../src/core/similar.ts";
 import { UserError } from "../src/core/errors.ts";
 
 const good = {
@@ -75,5 +75,20 @@ describe("لینک کوتاه", () => {
   it("لینک بدون دامنه دوباره لینک کامل Trendyol می‌شود", () => {
     const [card] = parseSimilarCards(JSON.stringify([{ title: "x", link: "/calvin-klein/canta-p-42", sourcePrice: "1999.9" }]));
     expect(card!.link).toBe("https://www.trendyol.com/calvin-klein/canta-p-42");
+  });
+});
+
+describe("فیلتری که خودت در «پیدا کردن حراج» انتخاب کردی", () => {
+  const find = { brand: "U.S. Polo Assn.", categoryId: "shoes", gender: "erkek", minOff: 70 };
+  const source = saleSearchUrl(find);
+
+  it("روی همان جست‌وجو، برند و دسته و حداقل آف از اول انتخاب‌اند", () => {
+    expect(listingPreset(source, find)).toEqual({ query: "erkek U.S. Polo Assn. ayakkabı", categoryId: "shoes", brand: "U.S. Polo Assn.", minOff: 70 });
+  });
+
+  it("روی جست‌وجوی دیگری که خودت در Trendyol زده‌ای، فقط حدس از متن جست‌وجو", () => {
+    const other = "https://www.trendyol.com/sr?q=nike+mont";
+    expect(listingPreset(other, find)).toEqual(guessSearchFilter(other));
+    expect(listingPreset(other, undefined)).toEqual(guessSearchFilter(other));
   });
 });

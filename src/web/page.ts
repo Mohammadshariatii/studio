@@ -88,9 +88,9 @@ export interface PageState {
   /** نظر استودیو درباره‌ی خود کالا. */
   insights?: Insight[];
   /** کارت‌ها از صفحه‌ی جست‌وجو آمده‌اند؛ متن جست‌وجو و دسته‌ی حدس‌زده برای پیش‌فرض فیلترها. */
-  listing?: { query?: string; categoryId?: string };
+  listing?: { query?: string; categoryId?: string; brand?: string; minOff?: number };
   /** فرم «پیدا کردن حراج» وقتی خطا داشت (مثلاً برند خالی). */
-  find?: { brand: string; categoryId: string; gender: string; error?: string };
+  find?: { brand: string; categoryId: string; gender: string; minOff?: number; error?: string };
 }
 
 export interface PhoneAccessView {
@@ -481,6 +481,11 @@ summary { cursor: pointer; font-weight: 600; }
 .thumb[aria-pressed="true"] { border-color: var(--accent); }
 .story-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .story-actions button { margin: 0; }
+.story-actions .download-all { grid-column: 1 / -1; background: var(--ink-2); }
+.slide-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.slide-tabs[hidden] { display: none; }
+.slide-tabs button { width: auto; margin: 0; padding: 5px 12px; border-radius: 999px; background: var(--canvas); color: var(--muted); font-size: .85rem; }
+.slide-tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
 .file-button { display: flex; align-items: center; justify-content: center; margin: 0; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--accent); color: var(--accent); font-weight: 700; cursor: pointer; }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -658,7 +663,7 @@ const VERDICT_CHIP: Record<SimilarOffer["verdict"]["level"], string> = {
 
 /** «پیدا کردن حراج»: جست‌وجوی برند و دسته در Trendyol، در برگه‌ی تازه. */
 function renderFind(state: Pick<PageState, "find" | "categories">): string {
-  const f = state.find ?? { brand: "", categoryId: "", gender: "" };
+  const f = state.find ?? { brand: "", categoryId: "", gender: "", minOff: 0 };
   const cats = state.categories
     .map((c) => `<option value="${escapeHtml(c.id)}"${c.id === f.categoryId ? " selected" : ""}>${escapeHtml(c.name)}</option>`)
     .join("");
@@ -667,12 +672,13 @@ function renderFind(state: Pick<PageState, "find" | "categories">): string {
     .join("");
   return `<section class="card find" id="find" aria-labelledby="find-h">
 <h2 id="find-h">پیدا کردن حراج</h2>
-<p class="muted">برند و دسته را بنویس؛ جست‌وجوی Trendyol در برگه‌ی تازه باز می‌شود. آنجا دکمه‌ی افزونه را بزن تا همه‌ی کالاها با قیمت فروش و سود تو، از بهترین، این‌جا بیایند.</p>
+<p class="muted">برند، دسته و حداقل آف را انتخاب کن (مثلاً U.S. Polo، کفش، ۷۰٪). جست‌وجوی Trendyol در برگه‌ی تازه باز می‌شود؛ آنجا دکمه‌ی افزونه را بزن تا فقط همین‌ها، با قیمت فروش و سود تو، این‌جا بیایند.</p>
 ${f.error ? `<p class="error" role="alert">${escapeHtml(f.error)}</p>` : ""}
 <form class="find-form" method="get" action="/find"${state.find ? "" : ` target="_blank"`}>
   <label>برند<input name="brand" required maxlength="60" value="${escapeHtml(f.brand)}" placeholder="مثلاً Calvin Klein"></label>
   <label>دسته<select name="categoryId"><option value="">همه</option>${cats}</select></label>
   <label>برای<select name="gender">${genders}</select></label>
+  <label>حداقل آف<select name="minOff">${MIN_OFF_CHOICES.map((n) => `<option value="${n}"${n === (f.minOff ?? 0) ? " selected" : ""}>${n ? `${tomanFormat.format(n)}٪` : "همه"}</option>`).join("")}</select></label>
   <button type="submit">جست‌وجو در Trendyol</button>
 </form>
 </section>`;
@@ -709,7 +715,7 @@ function renderInsights(list: Insight[] | undefined): string {
 </section>`;
 }
 
-const MIN_OFF_CHOICES = [0, 20, 30, 50];
+const MIN_OFF_CHOICES = [0, 20, 30, 40, 50, 60, 70];
 
 /** برند و عنوان؛ عنوان کارت‌های جست‌وجو خودش با برند شروع می‌شود و نباید دو بار بیاید. */
 function productName(brand: string | undefined, title: string): string {
@@ -799,7 +805,12 @@ function renderSimilarFilters(
     if (!brandLabels.has(key)) brandLabels.set(key, b);
   }
   // برندی که در متن جست‌وجو آمده؛ آگهی و کالای برندهای دیگر با آن کنار می‌روند.
-  const pickedBrand = [...brandLabels.keys()].filter((k) => query.includes(k)).sort((a, b) => b.length - a.length)[0] ?? "";
+  // برندی که در فرم «پیدا کردن حراج» نوشتی، وگرنه برندی که در متن جست‌وجو آمده؛ آگهی و کالای برندهای دیگر کنار می‌روند.
+  const wanted = (listing?.brand ?? "").toLocaleLowerCase("tr");
+  const pickedBrand =
+    (wanted && [...brandLabels.keys()].find((k) => k === wanted || k.replace(/[^\p{L}\p{N}]/gu, "") === wanted.replace(/[^\p{L}\p{N}]/gu, ""))) ||
+    ([...brandLabels.keys()].filter((k) => query.includes(k)).sort((a, b) => b.length - a.length)[0] ?? "");
+  const pickedOff = String(MIN_OFF_CHOICES.includes(listing?.minOff ?? 0) ? (listing?.minOff ?? 0) : 0);
   const cats = count(list.map((x) => x.categoryId));
   const pickedCat = cats.some(([c]) => c === listing?.categoryId) ? listing!.categoryId! : "";
   const option = (value: string, label: string, picked: string) =>
@@ -807,7 +818,7 @@ function renderSimilarFilters(
   return `<div class="similar-filters" role="group" aria-label="فیلتر فهرست">
   <label>برند<select data-filter="brand">${option("", "همه", pickedBrand)}${[...brandLabels].map(([k, label]) => option(k, label, pickedBrand)).join("")}</select></label>
   <label>دسته<select data-filter="cat">${option("", "همه", pickedCat)}${cats.map(([c]) => option(c, names.get(c) ?? c, pickedCat)).join("")}</select></label>
-  <label>حداقل آف<select data-filter="off">${MIN_OFF_CHOICES.map((n) => option(String(n), n ? `${tomanFormat.format(n)}٪` : "همه", "0")).join("")}</select></label>
+  <label>حداقل آف<select data-filter="off">${MIN_OFF_CHOICES.map((n) => option(String(n), n ? `${tomanFormat.format(n)}٪` : "همه", pickedOff)).join("")}</select></label>
   <label class="check"><input type="checkbox" data-filter="hide-bad" checked> پنهان کردن «نمی‌صرفد»</label>
   <output class="similar-count" aria-live="polite"></output>
 </div>`;
@@ -1349,10 +1360,18 @@ function renderStory(s: Story): string {
       <button type="button" id="story-bg-reset" class="link-button">رنگ‌های خود تم</button>
     </div>
     ${s.images.length ? strip(1, "عکس اصلی") + strip(2, "عکس دوم") : ""}
+    <fieldset class="photo-strip slide-strip">
+      <legend>اسلایدهای بعدی، فقط عکس (برای پست چنداسلایدی)</legend>
+      <div class="thumbs">${s.images
+        .map((src, i) => `<button type="button" class="thumb slide-thumb" data-src="${escapeHtml(src)}" aria-pressed="false" aria-label="اسلاید فقط‌عکس از عکس ${i + 1}"><img src="${escapeHtml(src)}" alt="" loading="lazy"></button>`)
+        .join("")}</div>
+    </fieldset>
+    <div class="slide-tabs" role="tablist" aria-label="اسلایدها" hidden></div>
     <p class="muted" id="story-status">در حال ساختن…</p>
     <div class="story-actions">
       <button type="button" id="story-download">دانلود عکس</button>
       <label class="file-button">عکس خودم<input type="file" id="story-photo" accept="image/*"></label>
+      <button type="button" id="story-download-all" class="download-all" hidden>دانلود همه‌ی اسلایدها</button>
     </div>
   </section>
   <section class="card">
@@ -1396,6 +1415,9 @@ const storyScript = `
     minimal: { bg: ["#FFFFFF", "#FFFFFF"], ink: "#111111", muted: "#8C8C8C", accent: "#111111", card: "#F3F3F3", chip: "rgba(0,0,0,0)", chipLine: "#111111", badge: "#111111", badgeInk: "#FFFFFF", radius: 0, shadow: null, price: "plain", lang: "en" },
     "minimal-dark": { bg: ["#0F0F10", "#0F0F10"], ink: "#F5F5F5", muted: "#9A9A9E", accent: "#F5F5F5", card: "#1C1C1E", chip: "rgba(0,0,0,0)", chipLine: "#F5F5F5", badge: "#F5F5F5", badgeInk: "#0F0F10", radius: 0, shadow: null, price: "plain", lang: "en" },
   };
+  // اسلایدها: ۰ = اسلاید اصلی با متن؛ بقیه عکس‌هایی که برای اسلاید فقط‌عکس انتخاب شده‌اند.
+  let slide = 0;
+  const extra = [];
   let themeId = "minimal", layout = "one", customBg = null, customAccent = null, showColors = S.colors.length > 1;
   const chosen = [S.images[0] || null, S.images[1] || S.images[0] || null];
   const cache = new Map();
@@ -1409,7 +1431,11 @@ const storyScript = `
       if (t.badge === THEMES[themeId].accent) { t.badge = customAccent; t.badgeInk = isDark(customAccent) ? "#FFFFFF" : "#1F2547"; }
       t.accent = customAccent;
     }
-    if (layout === "overlay") Object.assign(t, { ink: "#FFFFFF", muted: "rgba(255,255,255,.82)", chip: "rgba(255,255,255,.14)", chipLine: "rgba(255,255,255,.45)" });
+    if (layout === "overlay") {
+      // روی پس‌زمینه‌ی تیره‌ی زیر عکس، رنگ تأکید تیره (مثل مشکی مینیمال) سفید می‌شود تا دیده شود.
+      Object.assign(t, { ink: "#FFFFFF", muted: "rgba(255,255,255,.82)", chip: "rgba(255,255,255,.14)", chipLine: "rgba(255,255,255,.45)" });
+      if (isDark(t.accent)) t.accent = "#FFFFFF";
+    }
     return t;
   };
   const round = (x, y, w, h, r) => { ctx.beginPath(); if (r) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); };
@@ -1429,12 +1455,13 @@ const storyScript = `
     const a = aspectOf(ph);
     const w = Math.min(bw, bh * a), h = w / a, x = bx + (bw - w) / 2, y = by;
     if (t.shadow) { ctx.save(); ctx.shadowColor = t.shadow; ctx.shadowBlur = 44; ctx.shadowOffsetY = 16; round(x, y, w, h, t.radius); ctx.fillStyle = t.card; ctx.fill(); ctx.restore(); }
-    ctx.save(); round(x, y, w, h, t.radius); ctx.clip(); paint(ph, x, y, w, h, t); ctx.restore();
+    // try/finally: اگر کشیدن عکس خطا داد، برش (clip) نماند که بقیه‌ی استوری را نامرئی کند.
+    ctx.save(); try { round(x, y, w, h, t.radius); ctx.clip(); paint(ph, x, y, w, h, t); } finally { ctx.restore(); }
     return { x, y, w, h };
   }
   // پر کردن یک مستطیل با عکس (برش از وسط)، برای چیدمان تمام‌قد و متن روی عکس.
   function cover(ph, x, y, w, h, t) {
-    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); paint(ph, x, y, w, h, t, true); ctx.restore();
+    ctx.save(); try { ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); paint(ph, x, y, w, h, t, true); } finally { ctx.restore(); }
   }
   function paint(ph, x, y, w, h, t, crop) {
     if (!ph) { ctx.fillStyle = t.card; ctx.fillRect(x, y, w, h); text(t.lang === "en" ? "PHOTO" : "عکس کالا", x + w / 2, y + h / 2, t.lang === "en" ? SANS(500, 34) : FA(600, 40), t.muted, "rtl", t.lang === "en" ? 6 : 0); return; }
@@ -1531,12 +1558,12 @@ const storyScript = `
                    : text(S.brand, W / 2, y + 48, fit(S.brand, (s) => FA(800, s), 56, 940), t.ink, "ltr");
       y += en ? 84 : 60;
     }
-    if (S.name) { if (!dry) text(S.name, W / 2, y + 30, fit(S.name, (s) => (en ? SANS(400, s) : FA(500, s)), 34, 940, en ? 1 : 0), t.muted, "ltr", en ? 1 : 0); y += 50; }
+    if (S.name && squeeze < 3) { if (!dry) text(S.name, W / 2, y + 30, fit(S.name, (s) => (en ? SANS(400, s) : FA(500, s)), 34, 940, en ? 1 : 0), t.muted, "ltr", en ? 1 : 0); y += 50; }
     if (en && !dry) { ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - 40, y + 4, 80, 2); }
     if (en) y += 30;
-    const items = [L.ask, ...(layout === "one" ? L.details.slice(0, 1) : L.details)].map((x) => (en ? x.toUpperCase() : isolate(x)));
+    const items = [L.ask, ...(squeeze >= 1 ? [] : layout === "one" ? L.details.slice(0, 1) : L.details)].map((x) => (en ? x.toUpperCase() : isolate(x)));
     y = chips(items, y + 10, t, dry) + 16;
-    y = colorRow(y, t, dry);
+    if (squeeze < 2) y = colorRow(y, t, dry);
     if (L.before) {
       const was = en ? L.before.price + " TOMAN" : "قبلاً " + L.before.price + " تومان";
       const f = en ? SANS(400, 32) : FA(500, 36);
@@ -1549,8 +1576,10 @@ const storyScript = `
       y += 56;
     }
     y = price(y, t, dry);
-    if (!dry) text(L.delivery, W / 2, y + 30, en ? SANS(500, 26) : FA(600, 32), t.ink, en ? "ltr" : "rtl", en ? 4 : 0);
-    y += 56;
+    if (squeeze < 4) {
+      if (!dry) text(L.delivery, W / 2, y + 30, en ? SANS(500, 26) : FA(600, 32), t.ink, en ? "ltr" : "rtl", en ? 4 : 0);
+      y += 56;
+    }
     return dry ? y - start : y;
   }
 
@@ -1625,16 +1654,32 @@ const storyScript = `
     text(line, W / 2, H - 56, fit(line, (s) => (en ? enFont(line, SANS, 500, s) : FA(600, s)), en ? 28 : 32, 960, track), light ? "#FFFFFF" : t.ink, "rtl", track);
   }
 
+  // اگر متن آن‌قدر بلند است که جای عکس را می‌گیرد، اول برچسب‌های اضافه، بعد ردیف رنگ‌ها، بعد اسم کالا
+  // و آخر خط تحویل کنار می‌روند؛ عکس هیچ‌وقت کوچک‌تر از این سهم صفحه یا پشت متن نمی‌شود.
+  let squeeze = 0;
+  function fitText(t, room) {
+    for (squeeze = 0; squeeze <= 4; squeeze++) {
+      const used = textBlock(0, t, true);
+      if (room(used) >= 0) return used;
+    }
+    squeeze = 4;
+    return textBlock(0, t, true);
+  }
+
   function draw() {
+    if (slide > 0) return drawPhotoSlide(extra[slide - 1].ph);
     const t = theme();
     background(t);
-    const used = textBlock(0, t, true);
     const bottom = S.footer.length ? H - 120 : H - 60;
     if (layout === "overlay") {
-      cover(photos[0], 0, 0, W, H, t);
-      const g = ctx.createLinearGradient(0, H * 0.4, 0, H);
-      g.addColorStop(0, "rgba(10,10,20,0)"); g.addColorStop(0.45, "rgba(10,10,20,.55)"); g.addColorStop(1, "rgba(10,10,20,.85)");
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      // عکس بالای صفحه، متن روی بخش محوشده‌ی پایینش؛ خود کالا بالای متن می‌ماند و پشتش نمی‌رود.
+      const used = fitText(t, (u) => bottom - u - H * 0.45);
+      const photoH = Math.min(H, bottom - used + 160);
+      ctx.fillStyle = "#0E0E12"; ctx.fillRect(0, 0, W, H);
+      cover(photos[0], 0, 0, W, photoH, t);
+      const g = ctx.createLinearGradient(0, photoH - 420, 0, photoH);
+      g.addColorStop(0, "rgba(14,14,18,0)"); g.addColorStop(1, "rgba(14,14,18,1)");
+      ctx.fillStyle = g; ctx.fillRect(0, photoH - 420, W, 420);
       header(t, 110, true);
       badge(150, 260, t);
       textBlock(bottom - used, t);
@@ -1642,7 +1687,8 @@ const storyScript = `
       return;
     }
     if (layout === "full") {
-      const photoH = Math.max(H * 0.43, bottom - used - 60);
+      const used = fitText(t, (u) => bottom - u - 60 - H * 0.45);
+      const photoH = Math.max(H * 0.45, bottom - used - 60);
       cover(photos[0], 0, 0, W, photoH, t);
       header(t, 110, true);
       badge(150, 260, t);
@@ -1653,7 +1699,9 @@ const storyScript = `
     const top = S.pageName ? 130 : format === "post" ? 70 : 100;
     header(t, 92);
     const GAP = format === "post" ? 50 : 70, STAGGER = 40;
-    const room = bottom - top - GAP - used;
+    const minPhoto = H * (format === "post" ? 0.36 : 0.4);
+    const used = fitText(t, (u) => bottom - top - GAP - u - minPhoto);
+    const room = Math.max(minPhoto, bottom - top - GAP - used);
     const hOne = Math.min(room, 1120, 840 / aspectOf(photos[0]));
     const hA = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[0]));
     const hB = Math.min(room - STAGGER, 960, 480 / aspectOf(photos[1]));
@@ -1670,6 +1718,17 @@ const storyScript = `
     }
     textBlock(start + photoH + GAP, t);
     footer(t);
+  }
+
+  // اسلاید فقط‌عکس (برای پست چنداسلایدی): همان پس‌زمینه و قاب تم، بدون متن؛ فقط اسم صفحه بالا اگر هست.
+  function drawPhotoSlide(ph) {
+    const t = theme();
+    background(t);
+    const top = S.pageName ? 130 : 60;
+    header(t, 92);
+    const bottom = H - 60;
+    const h = Math.min(bottom - top, (W - 120) / aspectOf(ph));
+    photoCard(ph, 60, top + (bottom - top - h) / 2, W - 120, h, t);
   }
 
   // حاشیه‌ی سفیدِ خالیِ دور عکس بریده می‌شود؛ اگر مرورگر اجازه ندهد، عکس کامل می‌ماند.
@@ -1752,6 +1811,57 @@ const storyScript = `
   accentInput.addEventListener("input", () => { customAccent = accentInput.value; draw(); });
   document.getElementById("story-bg-reset").addEventListener("click", () => { resetPickers(); draw(); });
 
+  // اسلایدهای فقط‌عکس: انتخاب، زبانه‌ی هر اسلاید برای پیش‌نمایش، و دانلود همه.
+  const tabsBox = document.querySelector(".slide-tabs");
+  const allBtn = document.getElementById("story-download-all");
+  const faNum = new Intl.NumberFormat("fa-IR");
+  function renderTabs() {
+    tabsBox.hidden = !extra.length;
+    allBtn.hidden = !extra.length;
+    if (slide > extra.length) slide = 0;
+    tabsBox.innerHTML = "";
+    for (let i = 0; i <= extra.length; i++) {
+      const b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(i === slide));
+      b.textContent = i === 0 ? "۱ (با متن)" : faNum.format(i + 1);
+      b.addEventListener("click", () => { slide = i; renderTabs(); draw(); });
+      tabsBox.appendChild(b);
+    }
+  }
+  function bindSlide(t) {
+    t.addEventListener("click", async () => {
+      const at = extra.findIndex((x) => x.src === t.dataset.src);
+      if (at >= 0) { extra.splice(at, 1); t.setAttribute("aria-pressed", "false"); }
+      else {
+        const ph = await load(t.dataset.src, !t.dataset.src.startsWith("blob:") && !t.dataset.src.startsWith("/"));
+        if (!ph) { status.textContent = "این عکس باز نشد."; return; }
+        extra.push({ src: t.dataset.src, ph }); t.setAttribute("aria-pressed", "true");
+        slide = extra.length;
+      }
+      renderTabs(); draw();
+    });
+  }
+  document.querySelectorAll(".slide-thumb").forEach(bindSlide);
+  const toBlob = () => new Promise((r) => canvas.toBlob(r, "image/png"));
+  const save = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  const baseName = () => format + "-" + (S.brand || "kala").replace(/\\s+/g, "-");
+  allBtn.addEventListener("click", async () => {
+    const keep = slide;
+    try {
+      for (let i = 0; i <= extra.length; i++) {
+        slide = i; draw();
+        const blob = await toBlob();
+        if (!blob) throw new Error("blob");
+        save(blob, baseName() + "-" + (i + 1) + ".png");
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      status.textContent = "همه‌ی اسلایدها دانلود شد (" + faNum.format(extra.length + 1) + " عکس). اگر Chrome پرسید، «اجازه‌ی دانلود چند فایل» را بزن.";
+    } catch {
+      status.textContent = "یکی از عکس‌ها اجازه‌ی دانلود نداد؛ افزونه را تازه کن و کالا را دوباره با افزونه باز کن.";
+    }
+    slide = keep; draw();
+  });
+
   function bindThumb(t) {
     t.addEventListener("click", () => {
       const strip = t.closest(".photo-strip");
@@ -1760,7 +1870,7 @@ const storyScript = `
       refresh();
     });
   }
-  document.querySelectorAll(".thumb").forEach(bindThumb);
+  document.querySelectorAll(".photo-strip[data-slot] .thumb").forEach(bindThumb);
 
   document.getElementById("story-photo").addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
@@ -1771,8 +1881,11 @@ const storyScript = `
       const b = document.createElement("button");
       b.type = "button"; b.className = "thumb"; b.dataset.src = url; b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "عکس خودم");
       const img = document.createElement("img"); img.src = url; img.alt = ""; b.appendChild(img);
-      strip.querySelector(".thumbs").appendChild(b); bindThumb(b);
+      if (strip.classList.contains("slide-strip")) b.classList.add("slide-thumb");
+      strip.querySelector(".thumbs").appendChild(b);
+      if (strip.classList.contains("slide-strip")) bindSlide(b); else bindThumb(b);
     }
+    slide = 0; renderTabs();
     const first = document.querySelector('.photo-strip[data-slot="1"] .thumbs .thumb:last-child');
     if (first) first.click(); else { chosen[0] = url; refresh(); }
   });
@@ -1783,7 +1896,7 @@ const storyScript = `
         if (!blob) { status.textContent = "ساختن عکس نشد؛ دوباره امتحان کن."; return; }
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = format + "-" + (S.brand || "kala").replace(/\\s+/g, "-") + ".png";
+        a.download = format + "-" + (S.brand || "kala").replace(/\\s+/g, "-") + (extra.length ? "-" + (slide + 1) : "") + ".png";
         document.body.appendChild(a); a.click(); a.remove();
       }, "image/png");
     } catch {

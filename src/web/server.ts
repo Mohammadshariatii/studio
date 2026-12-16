@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
-import { guessSearchFilter, parseSimilarCards, saleSearchUrl } from "../core/similar.ts";
+import { listingPreset, parseSimilarCards, saleSearchUrl, type SaleFind } from "../core/similar.ts";
 import { bestSizes, parseProductFacts, productInsights } from "../core/insights.ts";
 import { buildStory } from "../core/story.ts";
 import { createImageStore } from "../core/images.ts";
@@ -23,6 +23,8 @@ const dataDir = process.env.STUDIO_DATA_DIR ?? join(homedir(), "Library/Applicat
 mkdirSync(dataDir, { recursive: true });
 const dbPath = join(dataDir, "studio.sqlite");
 const images = createImageStore(join(dataDir, "images"));
+/** آخرین فرم «پیدا کردن حراج» (برای فیلتر اول فهرستی که افزونه می‌آورد). */
+let lastFind: SaleFind | undefined;
 const iCloudDir = join(homedir(), "Library/Mobile Documents/com~apple~CloudDocs");
 const backupDir =
   process.env.STUDIO_BACKUP_DIR ?? (existsSync(iCloudDir) ? join(iCloudDir, "Studio Backups") : join(dataDir, "backups"));
@@ -310,13 +312,18 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/find") {
       // «پیدا کردن حراج»: استودیو خودش سراغ Trendyol نمی‌رود، فقط به جست‌وجوی همان می‌فرستد.
+      const off = Number(url.searchParams.get("minOff") ?? 0);
       const find = {
         brand: url.searchParams.get("brand") ?? "",
         categoryId: url.searchParams.get("categoryId") ?? "",
         gender: url.searchParams.get("gender") ?? "",
+        minOff: Number.isInteger(off) && off >= 0 && off <= 90 ? off : 0,
       };
       try {
-        res.writeHead(303, { location: saleSearchUrl(find) }).end();
+        const location = saleSearchUrl(find);
+        // وقتی افزونه کارت‌های همین جست‌وجو را آورد، فهرست با همین برند، دسته و حداقل آف باز می‌شود.
+        lastFind = find;
+        res.writeHead(303, { location }).end();
       } catch (e) {
         if (!(e instanceof UserError)) throw e;
         sendPage(res, { ...baseState(), find: { ...find, error: e.message } });
@@ -369,7 +376,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
 
     if (state.values.similar) state.similar = studio.compareSimilar(parseSimilarCards(state.values.similar));
     // افزونه روی صفحه‌ی جست‌وجو یا حراج (نه صفحه‌ی کالا) فقط کارت‌ها را می‌فرستد.
-    if (state.values.source) state.listing = guessSearchFilter(state.values.source);
+    if (state.values.source) state.listing = listingPreset(state.values.source, lastFind);
     // نظر استودیو درباره‌ی کالا: فروشنده، تقاضا، سایز و برند مشابه ارزان‌تر.
     if (state.values.facts || state.similar?.length || priceHistory?.length) {
       const route = state.routes?.find((r) => r.sale) ?? state.routes?.[0];
