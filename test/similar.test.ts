@@ -34,6 +34,14 @@ describe("کالاهای مشابهی که افزونه می‌فرستد", () =
     expect(parseSimilarCards('{"a":1}')).toEqual([]);
   });
 
+  it("عکس کارت: فقط از CDN خود Trendyol؛ آدرس کوتاه («/ty…») کامل می‌شود", () => {
+    const img = (image: string) => parseSimilarCards(JSON.stringify([{ ...good, image }]))[0]!.image;
+    expect(img("/ty1/prod/a.jpg")).toBe("https://cdn.dsmcdn.com/ty1/prod/a.jpg");
+    expect(img("https://cdn.dsmcdn.com/mnresize/400/-/ty1/a.jpg")).toBe("https://cdn.dsmcdn.com/mnresize/400/-/ty1/a.jpg");
+    expect(img("https://evil.example/a.jpg")).toBeUndefined();
+    expect(img('/ty1/a.jpg" onerror="x')).toBeUndefined();
+  });
+
   it(`بیشتر از ${MAX_SIMILAR} کالا یک‌جا بررسی نمی‌شود`, () => {
     const many = Array.from({ length: MAX_SIMILAR + 20 }, (_, i) => ({ ...good, link: `${good.link}${i}` }));
     expect(parseSimilarCards(JSON.stringify(many))).toHaveLength(MAX_SIMILAR);

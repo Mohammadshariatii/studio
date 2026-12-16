@@ -43,8 +43,16 @@ chrome.action.onClicked.addListener(async (tab) => {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["trendyol-read.js"] });
       const [{ result }] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: () => {
+        // صفحه چند قدم پایین می‌رود تا عکس کارت‌های «کالاهای مشابه» بار شوند (حداکثر حدود ۲ ثانیه)، بعد برمی‌گردد.
+        func: async () => {
+          const startY = window.scrollY;
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          for (let i = 0; i < 10 && window.scrollY + window.innerHeight < document.documentElement.scrollHeight - 10; i++) {
+            window.scrollBy(0, window.innerHeight);
+            await wait(200);
+          }
           const html = document.documentElement.outerHTML;
+          window.scrollTo(0, startY);
           const read = globalThis.StudioTrendyol.readTrendyol(html, document.body.innerText);
           if (read) read.similar = globalThis.StudioTrendyol.readProductCards(html, location.href);
           return read;
@@ -104,6 +112,7 @@ async function readListing(max) {
 /** کارت کوتاه‌تر برای آدرس: لینک بدون دامنه و عنوان کوتاه. */
 function shorten(card) {
   const c = { ...card, link: card.link.replace(/^https:\/\/www\.trendyol\.com/, "") };
+  if (c.image) c.image = c.image.replace(/^https:\/\/cdn\.dsmcdn\.com/, "");
   if (c.title && c.title.length > 90) c.title = c.title.slice(0, 90);
   return c;
 }

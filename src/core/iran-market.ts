@@ -348,7 +348,7 @@ function persianVariant(query: string, brand: string): string | undefined {
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36";
 
 async function getText(fetchFn: typeof fetch, url: string, headers: Record<string, string> = {}): Promise<string> {
-  const res = await fetchFn(url, { headers: { "user-agent": UA, ...headers }, signal: AbortSignal.timeout(20_000) });
+  const res = await fetchFn(url, { headers: { "user-agent": UA, ...headers }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(String(res.status));
   return res.text();
 }
@@ -357,6 +357,8 @@ const getJson = async (fetchFn: typeof fetch, url: string, headers: Record<strin
 
 export interface IranSearch {
   query: string;
+  /** فقط همین سایت‌ها (اسم فارسی)؛ خالی یعنی همه. */
+  sources?: string[];
   brand?: string;
   /** شماره‌ی کالای Trendyol (از «-p-123» در لینک)؛ برای پیدا کردن خودِ همین کالا. */
   trendyolId?: string;
@@ -368,7 +370,7 @@ export interface IranSearch {
  */
 const BLOCK_STATUSES = new Set(["403", "429", "490"]);
 const BLOCK_MS = 30 * 60 * 1000;
-const blockedUntil = new Map<string, number>();
+const sharedBlocks = new Map<string, number>();
 
 /** هر سایت: اسم، و جست‌وجوی یک متن. */
 const SOURCES: { name: string; search: (q: string, s: IranSearch, f: typeof fetch) => Promise<IranOffer[]> }[] = [
@@ -409,10 +411,13 @@ export async function searchIran(
   s: IranSearch,
   fetchFn: typeof fetch = fetch,
   now = Date.now(),
+  /** سایت‌های مسدود و تا کی؛ پیش‌فرض یکی برای کل برنامه. */
+  blockedUntil: Map<string, number> = sharedBlocks,
 ): Promise<{ offers: IranOffer[]; failed: string[]; blocked: string[] }> {
   const queries = [s.query, persianVariant(s.query, s.brand ?? "")].filter((q, i, all): q is string => !!q && all.indexOf(q) === i);
-  const blocked = SOURCES.filter((src) => (blockedUntil.get(src.name) ?? 0) > now).map((src) => src.name);
-  const runs = SOURCES.map(async (src) => {
+  const sources = s.sources ? SOURCES.filter((src) => s.sources!.includes(src.name)) : SOURCES;
+  const blocked = sources.filter((src) => (blockedUntil.get(src.name) ?? 0) > now).map((src) => src.name);
+  const runs = sources.map(async (src) => {
     if (blocked.includes(src.name)) return [];
     const qs = src.name === "ترکیه‌کالا" && s.trendyolId ? [s.trendyolId, ...queries] : queries;
     const results = await Promise.allSettled(qs.map((q) => src.search(q, s, fetchFn)));
@@ -429,10 +434,74 @@ export async function searchIran(
     return ok.flat();
   });
   const settled = await Promise.allSettled(runs);
-  const failed = SOURCES.filter((_, i) => settled[i]!.status === "rejected").map((src) => src.name);
+  const failed = sources.filter((_, i) => settled[i]!.status === "rejected").map((src) => src.name);
   const seen = new Set<string>();
   const offers = settled
     .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
     .filter((o) => !seen.has(o.link) && seen.add(o.link));
   return { offers, failed, blocked };
+}
+
+/** اسم سایت‌ها، به همان ترتیبی که در صفحه آمده‌اند. */
+export const IRAN_SOURCE_NAMES = SOURCES.map((src) => src.name);
+
+/** جواب درست هر سایت تا نیم ساعت نگه داشته می‌شود؛ سایتی که جواب نداد بعد از یک دقیقه دوباره پرسیده می‌شود. */
+const KEEP_OK_MS = 30 * 60 * 1000;
+const KEEP_FAILED_MS = 60 * 1000;
+
+type SourceOutcome = { kind: "ok"; offers: IranOffer[] } | { kind: "failed" } | { kind: "blocked" };
+
+/**
+ * بازار ایران برای صفحه: هر سایت جدا جست‌وجو می‌شود تا جواب هر کدام همان موقع دیده شود،
+ * و جواب‌ها نگه داشته می‌شوند تا هر بار باز کردن صفحه درخواست تازه نفرستد.
+ */
+export function createIranMarket(fetchFn: typeof fetch = fetch, now: () => number = Date.now) {
+  const cache = new Map<string, Map<string, { at: number; outcome: SourceOutcome }>>();
+  const blocks = new Map<string, number>();
+  const keyOf = (s: IranSearch) => `${s.query}\n${s.brand ?? ""}\n${s.trendyolId ?? ""}`;
+
+  function fresh(s: IranSearch, name: string) {
+    const hit = cache.get(keyOf(s))?.get(name);
+    if (!hit) return undefined;
+    const keep = hit.outcome.kind === "ok" ? KEEP_OK_MS : KEEP_FAILED_MS;
+    return now() - hit.at < keep ? hit.outcome : undefined;
+  }
+
+  /** یک سایت را جست‌وجو می‌کند (اگر جواب تازه‌ای از قبل نیست). */
+  async function searchSource(s: IranSearch, name: string): Promise<void> {
+    if (!IRAN_SOURCE_NAMES.includes(name) || fresh(s, name)) return;
+    const r = await searchIran({ ...s, sources: [name] }, fetchFn, now(), blocks);
+    const outcome: SourceOutcome = r.blocked.length ? { kind: "blocked" } : r.failed.length ? { kind: "failed" } : { kind: "ok", offers: r.offers };
+    const key = keyOf(s);
+    if (!cache.has(key)) {
+      cache.set(key, new Map());
+      // کهنه‌ترین جست‌وجوها پاک می‌شوند تا حافظه پر نشود.
+      if (cache.size > 100) cache.delete(cache.keys().next().value!);
+    }
+    cache.get(key)!.set(name, { at: now(), outcome });
+  }
+
+  /** هرچه تا الان رسیده: کالاها (بدون تکرار)، سایت‌هایی که جواب ندادند یا مسدودند، و آن‌هایی که هنوز در راه‌اند. */
+  function snapshot(s: IranSearch) {
+    const offers: IranOffer[] = [];
+    const seen = new Set<string>();
+    const failed: string[] = [];
+    const blocked: string[] = [];
+    const pending: string[] = [];
+    for (const name of IRAN_SOURCE_NAMES) {
+      const o = fresh(s, name);
+      if (!o) pending.push(name);
+      else if (o.kind === "failed") failed.push(name);
+      else if (o.kind === "blocked") blocked.push(name);
+      else for (const x of o.offers) if (!seen.has(x.link)) seen.add(x.link) && offers.push(x);
+    }
+    return { offers, failed, blocked, pending };
+  }
+
+  async function searchAll(s: IranSearch) {
+    await Promise.all(IRAN_SOURCE_NAMES.map((n) => searchSource(s, n)));
+    return snapshot(s);
+  }
+
+  return { searchSource, snapshot, searchAll };
 }

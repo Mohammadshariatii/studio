@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "استودیو: قیمت‌گذاری Trendyol",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "روی صفحه‌ی کالای Trendyol بزن تا قیمت فروش در استودیو حساب شود.",
   "permissions": [
     "activeTab",

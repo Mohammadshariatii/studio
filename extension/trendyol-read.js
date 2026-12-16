@@ -503,9 +503,28 @@
       if (reviews) card.reviews = Number(reviews);
       const low = /Son \d+ Ürün/.exec(text)?.[0];
       if (low) card.lowStock = low;
+      const image = cardImage(chunk);
+      if (image) card.image = image;
       cards.push(card);
     });
     return cards;
+  }
+
+  /**
+   * عکس اول کارت کالا روی CDN خود Trendyol. عکسی که هنوز بار نشده (src خالی) data-src دارد؛
+   * برچسب‌ها (stamp)، نشانه‌ها و عکس جای‌خالی کنار می‌روند.
+   */
+  function cardImage(chunk) {
+    for (const m of chunk.matchAll(/<img\b[^>]*>/g)) {
+      const tag = m[0];
+      if (/stamp|badge|icon|logo|Damga/i.test(tag)) continue;
+      for (const attr of ["src", "data-src"]) {
+        const raw = decode(new RegExp(`\\s${attr}="([^"]+)"`).exec(tag)?.[1] ?? "");
+        const url = imageUrl(raw);
+        if (url && !/placeholder/i.test(url)) return url;
+      }
+    }
+    return undefined;
   }
 
   globalThis.StudioTrendyol = { readTrendyol, readProductCards };

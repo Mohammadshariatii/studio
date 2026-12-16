@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandMatcher, iranQuery, parseEmalls, parseShikpoush, parseTorob, parseTurkeykala, searchIran, summarize } from "../src/core/iran-market.ts";
+import { brandMatcher, createIranMarket, IRAN_SOURCE_NAMES, iranQuery, parseEmalls, parseShikpoush, parseTorob, parseTurkeykala, searchIran, summarize } from "../src/core/iran-market.ts";
 
 describe("جست‌وجوی همین کالا در ترب", () => {
   it("برند و کد مدل (کلمه‌ی حروف بزرگ یا عدددار) از اسم Trendyol", () => {
@@ -204,5 +204,62 @@ describe("جست‌وجو در همه‌ی فروشگاه‌ها", () => {
     expect(torobAsked).toBe(asked);
     await searchIran({ query: "Xyz کیف" }, fake, t0 + 31 * 60 * 1000);
     expect(torobAsked).toBeGreaterThan(asked);
+  });
+});
+
+describe("جست‌وجوی سایت‌به‌سایت (جواب هر سایت همان موقع)", () => {
+  // هر سایت یک کالای Xyz با قیمت جدا برمی‌گرداند؛ ایمالز تا وقتی release صدا نشده جواب نمی‌دهد.
+  function sites() {
+    const asked: string[] = [];
+    let release!: () => void;
+    const emallsWait = new Promise<void>((r) => (release = r));
+    let shikpoushStatus = 200;
+    const fake = (async (url: string) => {
+      const u = String(url);
+      asked.push(u);
+      if (u.includes("torob")) return Response.json({ results: [] });
+      if (u.includes("emalls")) {
+        await emallsWait;
+        return new Response("");
+      }
+      if (u.includes("shikpoush")) return shikpoushStatus === 200 ? Response.json({ products: [] }) : new Response("", { status: shikpoushStatus });
+      return Response.json({ data: { data: [] } });
+    }) as typeof fetch;
+    return { fake, asked, release: () => release(), setShikpoush: (n: number) => (shikpoushStatus = n) };
+  }
+  const q = { query: "Xyz کیف" };
+
+  it("سایتی که هنوز جواب نداده «در حال جست‌وجو» است", async () => {
+    const t = sites();
+    const market = createIranMarket(t.fake, () => 1_000);
+    await market.searchSource(q, "ترب");
+    expect(market.snapshot(q).pending).toEqual(IRAN_SOURCE_NAMES.filter((n) => n !== "ترب"));
+    const slow = market.searchSource(q, "ایمالز");
+    await market.searchSource(q, "شیک‌پوش");
+    expect(market.snapshot(q).pending).toEqual(["ایمالز", "ترکیه‌کالا"]);
+    t.release();
+    await slow;
+    await market.searchSource(q, "ترکیه‌کالا");
+    expect(market.snapshot(q)).toMatchObject({ pending: [], failed: [], blocked: [] });
+  });
+
+  it("جواب درست تا نیم ساعت دوباره پرسیده نمی‌شود؛ سایتی که جواب نداد بعد از یک دقیقه دوباره", async () => {
+    const t = sites();
+    let now = 1_000;
+    const market = createIranMarket(t.fake, () => now);
+    t.setShikpoush(503);
+    t.release();
+    const all = await market.searchAll(q);
+    expect(all.failed).toEqual(["شیک‌پوش"]);
+    const asked = t.asked.length;
+    now += 30_000;
+    await market.searchAll(q);
+    expect(t.asked.length).toBe(asked);
+    now += 60_000;
+    t.setShikpoush(200);
+    const again = await market.searchAll(q);
+    expect(again.failed).toEqual([]);
+    expect(t.asked.filter((u) => u.includes("shikpoush")).length).toBeGreaterThan(0);
+    expect(t.asked.filter((u) => u.includes("torob")).length).toBe(1);
   });
 });

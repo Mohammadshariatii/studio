@@ -264,6 +264,7 @@ interface ProductCard {
   rating?: string;
   reviews?: number;
   lowStock?: string;
+  image?: string;
 }
 const { readProductCards } = (
   globalThis as unknown as { StudioTrendyol: { readProductCards(html: string, currentLink?: string): ProductCard[] } }
@@ -344,6 +345,20 @@ describe("کارت‌های صفحه‌ی جست‌وجوی Trendyol (نمونه
 
   it("امتیاز و تعداد نظر خوانده می‌شود", () => {
     expect(byId("974602042")).toMatchObject({ rating: "4.5", reviews: 206 });
+  });
+
+  it("عکس هر کارت (src یا data-src روی CDN خود Trendyol)", () => {
+    const withImage = cards.filter((c) => c.image);
+    // صفحه‌ی ذخیره‌شده src عکس‌های بارشده را ندارد؛ فقط data-src عکس‌های هنوز بارنشده مانده.
+    expect(withImage.length).toBeGreaterThanOrEqual(3);
+    for (const c of withImage) expect(c.image).toMatch(/^https:\/\/cdn\.dsmcdn\.com\/.+\.(jpe?g|png|webp)$/);
+  });
+
+  it("عکس جای‌خالی، برچسب‌ها و آدرس بیرون از CDN عکس کالا نیستند", () => {
+    const html = (img: string) => `<a href="/marka/kazak-p-123" title="Kazak">${img}<img alt="stamp" class="stamp" src="https://cdn.dsmcdn.com/stamp/x.png"> 1.200 TL</a>`;
+    expect(readProductCards(html('<img src="">'))[0]!.image).toBeUndefined();
+    expect(readProductCards(html('<img src="https://evil.example/x.jpg">'))[0]!.image).toBeUndefined();
+    expect(readProductCards(html('<img class="card-product-image" src="https://cdn.dsmcdn.com/ty1/prod/a.jpg">'))[0]!.image).toBe("https://cdn.dsmcdn.com/ty1/prod/a.jpg");
   });
 
   it("اسم‌های انگلیسی و لباس زیر هم دسته می‌گیرند", () => {

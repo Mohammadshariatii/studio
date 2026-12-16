@@ -1,6 +1,6 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
-import { iranQuery, summarize, type IranOffer } from "../core/iran-market.ts";
+import { IRAN_SOURCE_NAMES, iranQuery, summarize, type IranOffer } from "../core/iran-market.ts";
 import type { AppliedMargin, CustomerView, MarketPrice, PriceInput, ProductView, QuoteView, RoutePricing, RouteRateStatus, SimilarOffer, WeightSuggestion } from "../core/studio.ts";
 import type { Order, SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
@@ -250,9 +250,11 @@ const CATEGORY_LOOK: Record<string, { icon: string; hue: string }> = {
   accessory: { icon: "glasses", hue: "--c-acc" },
 };
 
-function categoryBadge(categoryId: string): string {
+/** نشانه‌ی دسته؛ با عکس، عکس روی نشانه می‌آید و اگر بار نشد نشانه می‌ماند. */
+function categoryBadge(categoryId: string, image?: string): string {
   const look = CATEGORY_LOOK[categoryId] ?? { icon: "item", hue: "--muted" };
-  return `<span class="cat-badge" style="--hue: var(${look.hue})">${svgIcon(look.icon)}</span>`;
+  const img = image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+  return `<span class="cat-badge${image ? " with-photo" : ""}" style="--hue: var(${look.hue})">${svgIcon(look.icon)}${img}</span>`;
 }
 
 const styles = `
@@ -598,6 +600,8 @@ summary { cursor: pointer; font-weight: 600; }
 .product { display: grid; grid-template-columns: auto 1fr; gap: 16px; border-inline-start: 5px solid var(--hue, var(--line)); }
 .cat-badge { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; color: var(--hue); background: color-mix(in srgb, var(--hue) 14%, transparent); }
 .cat-badge .icon { width: 26px; height: 26px; }
+.cat-badge.with-photo { position: relative; width: 56px; height: 76px; overflow: hidden; }
+.cat-badge.with-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); }
 .product h2 { margin: 0 0 6px; font-size: 1.1rem; }
 /* اسم‌های مخلوط فارسی و انگلیسی به همان ترتیبی که تایپ شده‌اند دیده شوند. */
 .product h2, .chips li, #title, #note { unicode-bidi: plaintext; text-align: right; }
@@ -807,14 +811,17 @@ function renderIranSearch(state: PageState): string {
  * کالاهای همین برند بالا؛ بقیه (برند دیگر یا ایرانی بی‌برند) در جعبه‌ی بسته، بی‌تیک.
  * تیک پیش‌فرض: همین مدل؛ اگر همین مدل نیست، کالاهای همین برند و همین نوع (مثلاً سویشرت).
  */
-export function renderIranOffers(offers: IranOffer[], error?: string, failed: string[] = [], blocked: string[] = []): string {
+export function renderIranOffers(offers: IranOffer[], error?: string, failed: string[] = [], blocked: string[] = [], pending: string[] = []): string {
   if (error) return `<p class="error" role="alert">${escapeHtml(error)}</p>`;
-  const done = IRAN_SOURCES.filter((x) => !failed.includes(x) && !blocked.includes(x));
+  const done = IRAN_SOURCE_NAMES.filter((x) => !failed.includes(x) && !blocked.includes(x) && !pending.includes(x));
   const where = `<p class="iran-where">جست‌وجو در ${done.join("، ") || "هیچ سایتی"}${
+    pending.length ? `<span class="muted">؛ در حال جست‌وجو در ${escapeHtml(pending.join("، "))}…</span>` : ""
+  }${
     failed.length ? `<span class="up">؛ ${escapeHtml(failed.join("، "))} جواب نداد</span>` : ""
   }${
     blocked.length ? `<span class="up">؛ ${escapeHtml(blocked.join("، "))} جلوی جست‌وجوی پشت‌سرهم را گرفته، نیم ساعت دیگر دوباره امتحان می‌شود</span>` : ""
   }.</p>`;
+  if (!offers.length && pending.length) return where;
   if (!offers.length) return `${where}<p class="muted">چیزی پیدا نشد. کلمه‌ها را کم‌تر یا ساده‌تر کن، مثلاً فقط برند و کد مدل.</p>`;
   const anyModel = offers.some((o) => o.sameModel);
   const item = (o: IranOffer, checked: boolean) => `<li>
@@ -845,7 +852,6 @@ export function renderIranOffers(offers: IranOffer[], error?: string, failed: st
   return where + top + others;
 }
 
-const IRAN_SOURCES = ["ترب", "ایمالز", "شیک‌پوش", "ترکیه‌کالا"];
 
 const iranScript = `
 (() => {
@@ -854,6 +860,7 @@ const iranScript = `
   const list = document.getElementById("iran-results");
   const summary = document.getElementById("iran-summary");
   const fa = new Intl.NumberFormat("fa-IR");
+  const SOURCES = ${JSON.stringify(IRAN_SOURCE_NAMES)};
   const money = (n) => fa.format(n) + " تومان";
   // همان حساب تست‌شده‌ی هسته (iran-market.ts)، نه یک نسخه‌ی دوم.
   const summarize = ${summarize.toString()};
@@ -886,24 +893,28 @@ const iranScript = `
     const n = ++seq;
     summary.innerHTML = '<p class="muted">در حال جست‌وجو…</p>';
     list.innerHTML = "";
-    let html;
-    try {
-      const res = await fetch("/iran?part=1&q=" + encodeURIComponent(q) + "&brand=" + encodeURIComponent(form.brand ? form.brand.value : "") + "&link=" + encodeURIComponent(form.link ? form.link.value : ""));
-      html = await res.text();
-    } catch { html = '<p class="error">به استودیو وصل نشد.</p>'; }
-    if (n !== seq) return;
-    list.innerHTML = html;
-    update();
+    const base = "/iran?part=1&q=" + encodeURIComponent(q) + "&brand=" + encodeURIComponent(form.brand ? form.brand.value : "") + "&link=" + encodeURIComponent(form.link ? form.link.value : "");
+    // هر سایت جدا؛ هر جوابی که کامل‌تر از قبلی است (سایت‌های در راه کمتر) جایش را می‌گیرد.
+    let shown = Infinity, errors = 0;
+    await Promise.all(SOURCES.map(async (src) => {
+      try {
+        const res = await fetch(base + "&source=" + encodeURIComponent(src));
+        const html = await res.text();
+        const pending = Number(res.headers.get("x-iran-pending") ?? 0);
+        if (n !== seq || pending >= shown) return;
+        shown = pending;
+        list.innerHTML = html;
+        update();
+      } catch {
+        if (n === seq && ++errors === SOURCES.length) { list.innerHTML = '<p class="error">به استودیو وصل نشد.</p>'; summary.innerHTML = ""; }
+      }
+    }));
   }
   form.addEventListener("submit", (e) => { e.preventDefault(); search(); });
   list.addEventListener("change", update);
   new MutationObserver(update).observe(document.getElementById("results"), { childList: true });
-  // بار اول که زبانه باز می‌شود، خودش جست‌وجو می‌کند.
-  const tab = document.getElementById("tab-iran");
-  let done = false;
-  const auto = () => { if (!done && form.q.value.trim()) { done = true; search(); } };
-  tab && tab.addEventListener("click", auto);
-  if (tab && tab.getAttribute("aria-selected") === "true") auto();
+  // جست‌وجو همان موقع باز شدن صفحه شروع می‌شود تا وقتی زبانه را باز می‌کنی جواب‌ها آماده باشند.
+  if (form.q.value.trim()) search();
 })();
 `;
 
@@ -1012,7 +1023,7 @@ function renderSimilar(state: Pick<PageState, "similar" | "categories" | "listin
         x.lowStock ? "موجودی کم" : "",
       ].filter(Boolean);
       return `<li class="similar-row verdict-${x.verdict.level}" data-brand="${escapeHtml(brandKey(x.brand))}" data-cat="${escapeHtml(x.categoryId)}" data-off="${x.percentOff}" data-level="${x.verdict.level}">
-  ${categoryBadge(x.categoryId)}
+  ${x.image ? categoryBadge(x.categoryId, x.image) : categoryBadge(x.categoryId)}
   <div class="similar-main">
     <a class="similar-name" href="${escapeHtml(x.link)}" target="_blank" rel="noopener noreferrer" dir="auto">${escapeHtml(name || "کالای Trendyol")}</a>
     <p class="similar-facts">${facts.map((f) => `<span>${escapeHtml(f)}</span>`).join("")}</p>

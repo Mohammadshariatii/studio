@@ -7,7 +7,7 @@ import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { saleSearchUrl, type SaleFind } from "../core/similar.ts";
 import { createImageStore } from "../core/images.ts";
 import { fetchMarketRate } from "../core/market-rate.ts";
-import { brandMatcher, searchIran, type IranOffer } from "../core/iran-market.ts";
+import { brandMatcher, createIranMarket } from "../core/iran-market.ts";
 import { createRequire } from "node:module";
 import { createStudio, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -65,19 +65,8 @@ const workbench = createWorkbench({
 });
 const baseState = workbench.base;
 
-// جست‌وجوهای فروشگاه‌های ایران تا نیم ساعت نگه داشته می‌شوند تا هر بار باز کردن زبانه درخواست تازه نفرستد.
-type IranResult = { offers: IranOffer[]; failed: string[]; blocked: string[] };
-const iranCache = new Map<string, { at: number; result: IranResult }>();
-async function iranOffers(query: string, brand: string, trendyolId: string): Promise<IranResult> {
-  const key = `${query}\n${brand}\n${trendyolId}`;
-  const hit = iranCache.get(key);
-  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.result;
-  const result = await searchIran({ query, brand, trendyolId });
-  // اگر سایتی جواب نداد، نگه داشته نمی‌شود تا بار بعد دوباره امتحان شود.
-  if (!result.failed.length && !result.blocked.length) iranCache.set(key, { at: Date.now(), result });
-  if (iranCache.size > 100) iranCache.delete(iranCache.keys().next().value!);
-  return result;
-}
+// فروشگاه‌های ایران: هر سایت جدا جست‌وجو و جوابش نگه داشته می‌شود (قانونش در iran-market).
+const iranMarket = createIranMarket();
 
 // نرخ لیر بازار (tgju): هنگام روشن شدن و هر ساعت. سرورهای آزمایشی با STUDIO_MARKET_FETCH=off خاموشش می‌کنند.
 let marketError: string | undefined;
@@ -391,8 +380,13 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
         // برند کالا فقط وقتی به کار می‌رود که هنوز در متن جست‌وجو هست (کاربر ممکن است برند دیگری نوشته باشد).
         const b = (url.searchParams.get("brand") ?? "").trim().slice(0, 60);
         const id = /^https:\/\/www\.trendyol\.com\/[^?#]*-p-(\d+)/.exec(url.searchParams.get("link") ?? "")?.[1] ?? "";
-        const { offers, failed, blocked } = await iranOffers(q, b && brandMatcher(b)(q) ? b : "", id);
-        html = renderIranOffers(offers, undefined, failed, blocked);
+        const search = { query: q, brand: b && brandMatcher(b)(q) ? b : "", trendyolId: id };
+        // با source فقط همان سایت جست‌وجو می‌شود و هرچه تا الان رسیده برمی‌گردد (صفحه جواب‌ها را یکی‌یکی نشان می‌دهد).
+        const source = url.searchParams.get("source");
+        if (source) await iranMarket.searchSource(search, source);
+        const { offers, failed, blocked, pending } = source ? iranMarket.snapshot(search) : await iranMarket.searchAll(search);
+        res.setHeader("x-iran-pending", String(pending.length));
+        html = renderIranOffers(offers, undefined, failed, blocked, pending);
       }
       if (url.searchParams.get("part") !== "1") {
         html = `<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>قیمت در ایران</title><body style="font-family:sans-serif;max-width:720px;margin:16px auto;padding:0 16px">${html}</body></html>`;

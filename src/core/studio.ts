@@ -313,6 +313,8 @@ export interface SimilarCard {
   rating?: string;
   reviews?: number;
   lowStock?: string;
+  /** عکس کارت روی CDN خود Trendyol. */
+  image?: string;
 }
 
 export interface SimilarOffer extends SimilarCard {

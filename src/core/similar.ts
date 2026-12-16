@@ -45,6 +45,10 @@ export function parseSimilarCards(json: string): SimilarCard[] {
     if (typeof c.reviews === "number" && Number.isInteger(c.reviews) && c.reviews >= 0) card.reviews = c.reviews;
     const lowStock = str(c.lowStock, 30);
     if (lowStock) card.lowStock = lowStock;
+    // افزونه برای کوتاه ماندن آدرس، عکس را بدون «https://cdn.dsmcdn.com» می‌فرستد.
+    const rawImage = str(c.image, 300);
+    const image = rawImage?.startsWith("/") ? `https://cdn.dsmcdn.com${rawImage}` : rawImage;
+    if (image && /^https:\/\/cdn\.dsmcdn\.com\/[^\s"'<>]+$/.test(image)) card.image = image;
     cards.push(card);
   }
   return cards;
