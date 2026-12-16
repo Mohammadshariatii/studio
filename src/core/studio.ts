@@ -122,6 +122,11 @@ export interface RoutePricing {
    * و درصد آف قیمت فروش نسبت به آن، رو به پایین. وقتی قیمت قبل نیست یا آف کمتر از ۵٪ است، null.
    */
   beforeDiscount: { price: number; percentOff: number } | null;
+  /**
+   * همین حساب با لیر بازار (tgju)، با همان کرایه و رُند، برای دیدن سهم واسطه از نرخ.
+   * routePrice تا کرایه معلوم نیست null؛ بدون نرخ بازار، کل این null.
+   */
+  atMarket: { rate: number; day: string; goodsToman: number; routePrice: number | null } | null;
   warnings: PricingWarning[];
   /** «ارزش سفارش دارد؟»: نظر کوتاه استودیو با دلیل‌ها. */
   verdict: Verdict;
@@ -645,6 +650,12 @@ export function createStudio({ store, clock }: StudioDeps) {
             originalGoodsToman: originalKurus > kurus ? toWholeToman(originalKurus * rate.toman * 10) : null,
             warnings,
           };
+          const market = markets[0];
+          const marketGoodsMilli = market ? kurus * market.toman * 10 : 0;
+          const atMarket = (routePrice: number | null): RoutePricing["atMarket"] =>
+            market
+              ? { rate: market.toman, day: market.day, goodsToman: toWholeToman(marketGoodsMilli), routePrice }
+              : null;
           if (tariff.kind === "quote" && tariff.estimateTomanPerKg === undefined) {
             return {
               ...base,
@@ -654,6 +665,7 @@ export function createStudio({ store, clock }: StudioDeps) {
               shippingEstimated: false,
               sale: null,
               beforeDiscount: null,
+              atMarket: atMarket(null),
             };
           }
           const shippingEstimated = tariff.kind === "quote";
@@ -717,6 +729,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             ...base,
             shippingFee: toWholeToman(shippingMilli),
             routePrice,
+            atMarket: atMarket(market ? routePriceOf(marketGoodsMilli) : null),
             awaitingShippingQuote: false,
             shippingEstimated,
             sale,

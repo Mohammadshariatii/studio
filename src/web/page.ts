@@ -559,6 +559,11 @@ summary { cursor: pointer; font-weight: 600; }
 .rate-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; background: none; }
 .rate-form input { flex: 1; }
 .rate-form button { width: auto; margin: 0; padding: 11px 18px; }
+.rate-compare { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); }
+.rate-compare p { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; align-items: baseline; }
+.rate-compare small { color: var(--muted); font-size: .8rem; }
+.rate-compare b { font-variant-numeric: tabular-nums; }
+.rate-compare .note { display: block; color: var(--muted); font-size: .82rem; margin-top: 6px; }
 .market-form { padding: 0; border: 0; margin: 4px 0 0; background: none; }
 .market-form button { width: auto; margin: 0; padding: 6px 12px; font-size: .85rem; background: none; color: var(--accent); border: 1px solid var(--line); }
 #rates .muted { color: var(--muted); font-size: .85rem; margin: 4px 0; }
@@ -1227,6 +1232,24 @@ function renderMarginNote(sale: NonNullable<RoutePricing["sale"]>, settings: Pri
   return `<p class="margin-note">سود دلخواه تو: ${asked}. قیمت به ${step} گرد شد؛ هر درصدی تا ${keep}٪ همین قیمت را می‌دهد. برای قیمت بالاتر، بیش از ${keep}٪ بنویس.</p>`;
 }
 
+/** قیمت واسطه کنار همان حساب با لیر بازار (tgju)؛ فرقشان سهم واسطه از نرخ لیر است. */
+function renderRateCompare(r: RoutePricing): string {
+  const m = r.atMarket;
+  if (!m) return "";
+  const money = (n: number) => `${tomanFormat.format(n)} تومان`;
+  // تا کرایه معلوم نیست، فقط مبلغ کالا مقایسه می‌شود.
+  const withShipping = r.routePrice !== null && m.routePrice !== null;
+  const mine = withShipping ? r.routePrice! : r.goodsToman;
+  const theirs = withShipping ? m.routePrice! : m.goodsToman;
+  const what = withShipping ? "کالا + کرایه" : "مبلغ کالا";
+  const diff = mine - theirs;
+  return `<div class="rate-compare">
+    <p><span>با نرخ واسطه <small>(${tomanFormat.format(r.routeRate.toman)})</small></span><b>${money(mine)}</b></p>
+    <p><span>با لیر بازار <small>(${tomanFormat.format(m.rate)}، ${formatDate(m.day)})</small></span><b>${money(theirs)}</b></p>
+    <p class="note">${what}. ${diff > 0 ? `واسطه ${money(diff)} روی نرخ لیر می‌گیرد.` : diff < 0 ? `نرخ واسطه ${money(-diff)} ارزان‌تر از بازار است.` : "هر دو یکی است."}</p>
+  </div>`;
+}
+
 function renderRoute(r: RoutePricing, settings: PricingSettings): string {
   const rows: [string, string][] = [
     [
@@ -1267,7 +1290,8 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
         : `<div class="step sale waiting"><dt>قیمت فروش تو</dt><dd>منتظر استعلام کرایه</dd></div>`
     }
   </dl>
-  <p class="ladder-note">مبلغ کالا یعنی قیمت لیر × نرخ واسطه، بدون کرایه و سود.</p>`;
+  <p class="ladder-note">مبلغ کالا یعنی قیمت لیر × نرخ واسطه، بدون کرایه و سود.</p>
+  ${renderRateCompare(r)}`;
   const stats = sale
     ? `<div class="stats">
     <p class="stat"><span>برایت تمام می‌شود</span><b>${money(sale.landedCost)}</b></p>

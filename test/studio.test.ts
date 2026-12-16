@@ -477,6 +477,20 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(s.routeRateStatus()[0]!.warning).toEqual(expect.objectContaining({ kind: "stale-route-rate", ageDays: 3 }));
     });
 
+    it("قیمت روش با لیر بازار هم حساب می‌شود (همان کرایه و رُند)", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      const r = s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }).routes[0]!;
+      expect(r.routePrice).toBe(13_558_000);
+      // ۱٬۹۸۹٫۰۶ × ۵٬۶۱۰ = ۱۱٬۱۵۸٬۶۲۶٫۶ + ۶۵۰٬۰۰۰ → ۱۱٬۸۰۸٬۰۰۰
+      expect(r.atMarket).toEqual({ rate: 5610, day: "2026-12-05", goodsToman: 11_158_626, routePrice: 11_808_000 });
+    });
+
+    it("بدون نرخ بازار، مقایسه‌ای هم نیست", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      expect(s.priceProduct({ sourcePrice: "1000", categoryId: "shoes" }).routes[0]!.atMarket).toBeNull();
+    });
+
     it("نرخ بازار صفر یا منفی ثبت نمی‌شود", () => {
       const { s } = withClock("2026-12-05T10:00:00+03:30");
       expect(() => s.recordMarketRate(0)).toThrow(UserError);
