@@ -155,12 +155,32 @@ export function createWorkbench({ studio, status, lastFind }: WorkbenchDeps) {
     }
   }
 
-  /** صفحه‌ی «سفارش‌ها»: فهرست، جمع ماه و پیام واسطه. */
-  function orders(extra: Pick<OrdersView, "form" | "error" | "notice"> = {}): PageState {
+  /**
+   * صفحه‌ی «سفارش‌ها»: فهرست با پیام آماده‌ی هر مشتری، جمع ماه و پیام واسطه.
+   * view=customers: فهرست مشتری‌ها؛ customer: فقط سفارش‌های یک مشتری.
+   */
+  function orders(
+    extra: Pick<OrdersView, "form" | "error" | "notice"> = {},
+    opts: { view?: "orders" | "customers"; customer?: string } = {},
+  ): PageState {
+    const customers = studio.customers();
+    const list = studio
+      .listOrders(opts.customer ? { customer: opts.customer } : {})
+      .map((o) => ({ ...o, message: studio.customerMessage(o.id) }));
+    const who = opts.customer ? customers.find((c) => c.key === opts.customer) : undefined;
     return {
       ...base(),
       page: "orders",
-      orders: { list: studio.listOrders(), month: studio.monthSummary(), message: studio.intermediaryMessage(), ...extra },
+      orders: {
+        list,
+        view: opts.view ?? "orders",
+        ...(opts.view === "customers" ? { customers } : {}),
+        ...(who ? { customer: { key: who.key, name: who.name } } : {}),
+        names: [...new Set(customers.map((c) => c.name))],
+        month: studio.monthSummary(),
+        message: studio.intermediaryMessage(),
+        ...extra,
+      },
     };
   }
 

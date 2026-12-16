@@ -1013,6 +1013,42 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       });
     });
 
+    it("پیام آماده برای مشتری، مناسب وضعیت سفارش", () => {
+      const s = studio();
+      s.saveShop({ pageName: "ناز شاپ", instagram: "", contact: "", city: "مشهد" });
+      const id = s.createOrder(order({ quantity: "2" }));
+      const fresh = s.customerMessage(id);
+      expect(fresh).toContain("سارا عزیز");
+      expect(fresh).toContain("ثبت شد");
+      expect(fresh).toContain("سایز 38");
+      expect(fresh).toContain("مانده: ۲۶٬۹۸۰٬۰۰۰ تومان");
+      expect(fresh).toContain("ناز شاپ");
+      s.setOrderStatus(id, "arrived");
+      expect(s.customerMessage(id)).toContain("رسید");
+      expect(s.customerMessage(id)).toContain("مشهد");
+      s.recordPayment(id, "");
+      expect(s.customerMessage(id)).not.toContain("مانده");
+      s.setOrderStatus(id, "cancelled");
+      expect(s.customerMessage(id)).toContain("لغو");
+      expect(() => s.customerMessage(999)).toThrow(UserError);
+    });
+
+    it("مشتری‌ها: سفارش‌های هر مشتری با هم (با آیدی، یا اسم اگر آیدی نیست)", () => {
+      const store = makeStore();
+      createStudio({ store, clock: at("2026-12-01T10:00:00+03:30") }).createOrder(order({ size: "38" }));
+      const s = createStudio({ store, clock: at("2026-12-05T10:00:00+03:30") });
+      s.createOrder(order({ customer: "سارا جان", contact: "@Sara", size: "39", deposit: "" }));
+      const gone = s.createOrder(order({ size: "40" }));
+      s.setOrderStatus(gone, "cancelled");
+      s.createOrder(order({ customer: "مریم", contact: "" }));
+      const list = s.customers();
+      expect(list).toHaveLength(2);
+      const sara = list.find((c) => c.contact === "@sara" || c.contact === "@Sara")!;
+      expect(sara).toMatchObject({ orders: 2, spent: 15_990_000 * 2, remaining: 15_990_000 * 2 - 5_000_000, sizes: ["39", "38"] });
+      expect(s.listOrders({ customer: sara.key })).toHaveLength(3);
+      expect(s.listOrders({ customer: list.find((c) => c.name === "مریم")!.key })).toHaveLength(1);
+    });
+
     it("بقیه‌ی پول: همه یا بخشی؛ بیشتر از مانده نه", () => {
       const s = studio();
       const id = s.createOrder(order({ quantity: "2" })); // ۳۱٬۹۸۰٬۰۰۰ − ۵٬۰۰۰٬۰۰۰

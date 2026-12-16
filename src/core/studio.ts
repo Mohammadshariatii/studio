@@ -61,6 +61,20 @@ export interface QuoteView extends Quote {
   status: "ok" | "off" | "unknown";
 }
 
+/** یک مشتری با جمع سفارش‌هایش (لغوشده‌ها حساب نمی‌شوند). */
+export interface CustomerView {
+  key: string;
+  /** اسم و آیدی آخرین سفارش. */
+  name: string;
+  contact: string;
+  orders: number;
+  spent: number;
+  remaining: number;
+  /** سایزهایی که خریده، جدیدترین اول. */
+  sizes: string[];
+  lastAt: string;
+}
+
 /** پیشنهاد وزن پیش‌فرض یک دسته از میانگین وزن‌های واقعی کالاهایش. */
 export interface WeightSuggestion {
   categoryId: string;
@@ -399,9 +413,69 @@ export function createStudio({ store, clock }: StudioDeps) {
       });
     },
 
-    /** سفارش‌ها، جدیدترین اول، با مانده‌ی هر کدام. */
-    listOrders(): (Order & { remaining: number })[] {
-      return store.listOrders().map((o) => ({ ...o, remaining: o.salePrice * o.quantity - o.deposit - o.paid }));
+    /** سفارش‌ها، جدیدترین اول، با مانده‌ی هر کدام؛ با customer فقط سفارش‌های همان مشتری. */
+    listOrders(filter: { customer?: string } = {}): (Order & { remaining: number; customerKey: string })[] {
+      return store
+        .listOrders()
+        .filter((o) => filter.customer === undefined || customerKey(o) === filter.customer)
+        .map((o) => ({ ...o, remaining: o.salePrice * o.quantity - o.deposit - o.paid, customerKey: customerKey(o) }));
+    },
+
+    /** مشتری‌ها، آخرین خرید اول. سفارش‌های لغوشده در جمع‌ها و سایزها نمی‌آیند. */
+    customers(): CustomerView[] {
+      const byKey = new Map<string, CustomerView>();
+      for (const o of this.listOrders()) {
+        const key = o.customerKey;
+        let c = byKey.get(key);
+        if (!c) {
+          c = { key, name: o.customer, contact: o.contact, orders: 0, spent: 0, remaining: 0, sizes: [], lastAt: o.createdAt };
+          byKey.set(key, c);
+        }
+        if (o.status === "cancelled") continue;
+        c.orders += 1;
+        c.spent += o.salePrice * o.quantity;
+        c.remaining += o.remaining;
+        if (o.size && !c.sizes.includes(o.size)) c.sizes.push(o.size);
+      }
+      return [...byKey.values()];
+    },
+
+    /** پیام آماده برای مشتری، مناسب وضعیت سفارش. */
+    customerMessage(id: number): string {
+      const o = this.listOrders().find((x) => x.id === id);
+      if (!o) throw new UserError("این سفارش پیدا نشد.");
+      const shop = store.getShop();
+      const fa = new Intl.NumberFormat("fa-IR");
+      const money = (n: number) => `${fa.format(n)} تومان`;
+      const item = [o.title || "سفارشت", o.size && `سایز ${o.size}`, o.color, o.quantity > 1 && `(${fa.format(o.quantity)} عدد)`].filter(Boolean).join(" ");
+      const hi = `سلام ${o.customer} عزیز 🌸`;
+      const due = o.remaining > 0 ? `مانده: ${money(o.remaining)}` : "";
+      const body: Record<OrderStatus, string[]> = {
+        new: [
+          hi,
+          "سفارشت ثبت شد:",
+          item,
+          `مبلغ کل: ${money(o.salePrice * o.quantity)}`,
+          o.deposit + o.paid > 0 ? `پرداخت‌شده: ${money(o.deposit + o.paid)}` : "",
+          due,
+          "به‌محض خرید خبرت می‌کنم.",
+        ],
+        ordered: [hi, `${item} از ترکیه خریداری شد ✅`, "معمولاً تا ۱۰ روز کاری می‌رسه؛ به‌محض رسیدن خبرت می‌کنم."],
+        shipping: [hi, `${item} در راهه 🚚`, "به‌محض رسیدن خبرت می‌کنم."],
+        arrived: [
+          hi,
+          `خبر خوب! ${item} رسید 🎉`,
+          due,
+          `برای تحویل${shop.city ? ` حضوری در ${shop.city}` : " حضوری"} یا ارسال با تیپاکس هماهنگ کنیم؟`,
+        ],
+        delivered: [hi, "ممنون که از ما خرید کردی 💛", "اگه راضی بودی، خوشحال می‌شیم عکس یا نظرت رو برامون بفرستی."],
+        cancelled: [
+          hi,
+          `سفارش ${item} لغو شد.`,
+          o.deposit + o.paid > 0 ? `پولی که داده بودی (${money(o.deposit + o.paid)}) برمی‌گرده.` : "",
+        ],
+      };
+      return [...body[o.status], shop.pageName ? `\n${shop.pageName}` : ""].filter(Boolean).join("\n");
     },
 
     /** مشتری پول داد؛ مبلغ خالی یعنی همه‌ی مانده. */
@@ -927,6 +1001,12 @@ function toSavedRoutePrice(r: RoutePricing): SavedRoutePrice {
 }
 
 /** برای جست‌وجو: حروف کوچک، با İ و ı ترکی برابر i. */
+/** یک مشتری: با آیدی یا شماره، اگر نیست با اسم. */
+function customerKey(o: Pick<Order, "customer" | "contact">): string {
+  const contact = normalize(o.contact).replace(/\s+/g, "");
+  return contact ? `c:${contact}` : `n:${normalize(o.customer).replace(/\s+/g, " ")}`;
+}
+
 function normalize(s: string): string {
   return s.replace(/İ/g, "i").toLowerCase().replace(/ı/g, "i").trim();
 }

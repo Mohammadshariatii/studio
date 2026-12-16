@@ -315,7 +315,14 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/orders") {
-      return sendPage(res, workbench.orders(url.searchParams.get("saved") ? { notice: "✓ سفارش ثبت شد." } : {}));
+      const customer = url.searchParams.get("customer");
+      return sendPage(
+        res,
+        workbench.orders(url.searchParams.get("saved") ? { notice: "✓ سفارش ثبت شد." } : {}, {
+          ...(url.searchParams.get("view") === "customers" ? { view: "customers" as const } : {}),
+          ...(customer ? { customer } : {}),
+        }),
+      );
     }
 
     // فرم سفارش تازه: از «کالاها» (?product=) یا از صفحه‌ی قیمت‌گذاری (فرم همان پیش‌نویس).

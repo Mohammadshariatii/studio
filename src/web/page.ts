@@ -1,7 +1,7 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import { iranQuery, summarize, type IranOffer } from "../core/iran-market.ts";
-import type { AppliedMargin, MarketPrice, PriceInput, ProductView, QuoteView, RoutePricing, RouteRateStatus, SimilarOffer, WeightSuggestion } from "../core/studio.ts";
+import type { AppliedMargin, CustomerView, MarketPrice, PriceInput, ProductView, QuoteView, RoutePricing, RouteRateStatus, SimilarOffer, WeightSuggestion } from "../core/studio.ts";
 import type { Order, SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
 
@@ -118,7 +118,14 @@ export interface OrderForm {
 
 /** صفحه‌ی «سفارش‌ها». */
 export interface OrdersView {
-  list: (Order & { remaining: number })[];
+  list: (Order & { remaining: number; customerKey: string; message: string })[];
+  /** «سفارش‌ها» یا «مشتری‌ها». */
+  view: "orders" | "customers";
+  customers?: CustomerView[];
+  /** فقط سفارش‌های یک مشتری. */
+  customer?: { key: string; name: string };
+  /** اسم مشتری‌های قبلی، برای پیشنهاد در فرم. */
+  names: string[];
   month: { month: string; orders: number; sales: number; profit: number; received: number; remaining: number };
   /** پیام آماده برای واسطه (سفارش‌های «ثبت شد»). */
   message: { text: string; ids: number[] };
@@ -625,6 +632,15 @@ summary { cursor: pointer; font-weight: 600; }
 .weight-suggest { margin-top: 16px; padding-top: 12px; border-top: 1.5px dashed var(--line); }
 .weight-suggest h3 { margin: 0 0 4px; font-size: 1rem; }
 .muted { color: var(--muted); }
+.order-tabs { display: flex; gap: 8px; margin: 0 0 16px; }
+.order-tabs a { flex: 1; text-align: center; padding: 10px; border-radius: 10px; border: 1.5px solid var(--line); color: var(--text); text-decoration: none; font-weight: 700; background: var(--surface); }
+.order-tabs a[aria-current="page"] { background: var(--ink, #1b2540); color: #fff; border-color: transparent; }
+.order .who a, .customer h2 a { color: inherit; }
+.customer h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.customer h2 small { color: var(--muted); font-weight: 400; font-size: .85rem; }
+.customer-msg summary { cursor: pointer; color: var(--accent); font-size: .9rem; margin-top: 8px; }
+.customer-msg textarea { width: 100%; min-height: 150px; margin-top: 8px; font: inherit; padding: 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--canvas); color: var(--text); }
+.customer-msg .copy { margin-top: 8px; }
 .order-pay { display: flex; gap: 8px; margin: 8px 0 0; padding: 0; border: 0; background: none; }
 .order-pay input { flex: 1; }
 .order-pay button { width: auto; margin: 0; padding: 9px 14px; }
@@ -1440,7 +1456,7 @@ function renderOrders(state: PageState): string {
   <p class="ladder-note">سفارش‌های لغونشده‌ی همین ماه شمسی. سود = (قیمت فروش − قیمت تمام‌شده) × تعداد.</p>
 </section>`;
   const agent = o.message.ids.length
-    ? `<section class="card" id="to-agent"><h2>پیام برای واسطه (${tomanFormat.format(o.message.ids.length)} سفارش تازه)</h2>
+    ? `<section class="card copy-box" id="to-agent"><h2>پیام برای واسطه (${tomanFormat.format(o.message.ids.length)} سفارش تازه)</h2>
   <textarea readonly aria-label="متن پیام">${escapeHtml(o.message.text)}</textarea>
   <div class="row-actions">
     <button type="button" class="copy">کپی متن</button>
@@ -1466,7 +1482,7 @@ function renderOrders(state: PageState): string {
       ].filter(Boolean);
       return `<section class="card order" style="--st: ${ORDER_STATUS_HUE[x.status]}">
   <h2>${/^https?:\/\//i.test(x.link) ? `<a href="${escapeHtml(x.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
-  <p class="who">${escapeHtml(x.customer)}${x.contact ? `<small><bdi>${escapeHtml(x.contact)}</bdi></small>` : ""}</p>
+  <p class="who"><a href="/orders?customer=${encodeURIComponent(x.customerKey)}">${escapeHtml(x.customer)}</a>${x.contact ? `<small><bdi>${escapeHtml(x.contact)}</bdi></small>` : ""}</p>
   <ul class="chips">${chips.map((c) => `<li>${c}</li>`).join("")}</ul>
   <div class="row"><span>قیمت فروش</span><b>${money(x.salePrice * x.quantity)}</b></div>
   <div class="row"><span>پیش‌پرداخت</span><span>${money(x.deposit)}</span></div>
@@ -1479,6 +1495,11 @@ function renderOrders(state: PageState): string {
   </form>` : ""}
   <div class="row"><span>سود</span><span>${money((x.salePrice - x.landedCost) * x.quantity)}</span></div>
   ${x.note ? `<p class="ladder-note">${escapeHtml(x.note)}</p>` : ""}
+  <details class="copy-box customer-msg">
+    <summary>پیام برای مشتری (${ORDER_STATUS_LABEL[x.status]})</summary>
+    <textarea readonly aria-label="متن پیام مشتری">${escapeHtml(x.message)}</textarea>
+    <button type="button" class="copy">کپی متن</button>
+  </details>
   <form class="order-status" method="post" action="/orders/status">
     <input type="hidden" name="id" value="${x.id}">
     <select name="status" aria-label="وضعیت" onchange="this.form.submit()">${statusOptions(x.status)}</select>
@@ -1493,12 +1514,36 @@ function renderOrders(state: PageState): string {
 </section>`;
     })
     .join("");
-  return `${o.notice ? `<p class="card ok">${escapeHtml(o.notice)}</p>` : ""}${o.form ? renderOrderForm(o.form, o.error) : o.error ? `<p class="card error">${escapeHtml(o.error)}</p>` : ""}
+  const tabs = `<nav class="order-tabs" aria-label="سفارش‌ها یا مشتری‌ها">
+  <a href="/orders"${o.view === "orders" && !o.customer ? ' aria-current="page"' : ""}>سفارش‌ها</a>
+  <a href="/orders?view=customers"${o.view === "customers" ? ' aria-current="page"' : ""}>مشتری‌ها</a>
+</nav>`;
+  const top = `${o.notice ? `<p class="card ok">${escapeHtml(o.notice)}</p>` : ""}${o.form ? renderOrderForm(o.form, o.names, o.error) : o.error ? `<p class="card error">${escapeHtml(o.error)}</p>` : ""}`;
+  if (o.view === "customers") return top + tabs + renderCustomers(o.customers ?? []);
+  if (o.customer) {
+    return `${top}${tabs}<p class="card"><b>سفارش‌های ${escapeHtml(o.customer.name)}</b> · <a href="/orders?view=customers">همه‌ی مشتری‌ها</a></p>${cards}`;
+  }
+  return `${top}${tabs}
 ${month}${agent}
 ${cards || `<div class="card empty">${svgIcon("receipt")}<p>هنوز سفارشی ثبت نشده. در «کالاها» یا «قیمت‌گذاری»، دکمه‌ی «ثبت سفارش» را بزن.</p></div>`}`;
 }
 
-function renderOrderForm(f: OrderForm, error?: string): string {
+function renderCustomers(list: CustomerView[]): string {
+  if (!list.length) return `<div class="card empty">${svgIcon("receipt")}<p>هنوز مشتری‌ای نیست. با اولین سفارش اینجا می‌آید.</p></div>`;
+  const money = (n: number) => `${tomanFormat.format(n)} تومان`;
+  return list
+    .map(
+      (c) => `<section class="card customer">
+  <h2><a href="/orders?customer=${encodeURIComponent(c.key)}">${escapeHtml(c.name)}</a>${c.contact ? ` <small><bdi>${escapeHtml(c.contact)}</bdi></small>` : ""}</h2>
+  <ul class="chips"><li>${tomanFormat.format(c.orders)} سفارش</li><li>آخرین: ${savedAtFormat.format(new Date(c.lastAt))}</li>${c.sizes.map((z) => `<li>سایز ${escapeHtml(z)}</li>`).join("")}</ul>
+  <div class="row"><span>جمع خرید</span><b>${money(c.spent)}</b></div>
+  ${c.remaining > 0 ? `<div class="row"><span>مانده</span><b class="due">${money(c.remaining)}</b></div>` : ""}
+</section>`,
+    )
+    .join("");
+}
+
+function renderOrderForm(f: OrderForm, names: string[], error?: string): string {
   const field = (name: keyof OrderForm, label: string, extra = "") =>
     `<div><label for="o-${name}">${label}</label><input id="o-${name}" name="${name}" value="${escapeHtml(String(f[name]))}"${extra}></div>`;
   return `<form class="card order-form" method="post" action="/orders">
@@ -1509,7 +1554,8 @@ function renderOrderForm(f: OrderForm, error?: string): string {
   <input type="hidden" name="categoryId" value="${escapeHtml(f.categoryId)}">
   <input type="hidden" name="landedCost" value="${f.landedCost}">
   <div class="grid2">
-    ${field("customer", "اسم مشتری", " required autofocus")}
+    ${field("customer", "اسم مشتری", ' required autofocus list="customer-names" autocomplete="off"')}
+    <datalist id="customer-names">${names.map((n) => `<option value="${escapeHtml(n)}">`).join("")}</datalist>
     ${field("contact", "آیدی یا شماره")}
     ${field("size", "سایز")}
     ${field("color", "رنگ")}
@@ -1526,16 +1572,17 @@ function renderOrderForm(f: OrderForm, error?: string): string {
 /** دکمه‌ی «کپی متن» پیام واسطه؛ روی گوشی (بدون https) با انتخاب متن. */
 const ordersScript = `
 (() => {
-  const box = document.getElementById("to-agent");
-  if (!box) return;
-  const text = box.querySelector("textarea");
-  const btn = box.querySelector(".copy");
-  btn.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(text.value); }
-    catch { text.focus(); text.select(); document.execCommand("copy"); }
-    btn.textContent = "✓ کپی شد";
-    setTimeout(() => (btn.textContent = "کپی متن"), 2000);
-  });
+  for (const box of document.querySelectorAll(".copy-box")) {
+    const text = box.querySelector("textarea");
+    const btn = box.querySelector(".copy");
+    if (!text || !btn) continue;
+    btn.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(text.value); }
+      catch { text.focus(); text.select(); document.execCommand("copy"); }
+      btn.textContent = "✓ کپی شد";
+      setTimeout(() => (btn.textContent = "کپی متن"), 2000);
+    });
+  }
 })();
 `;
 

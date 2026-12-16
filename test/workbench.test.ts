@@ -184,3 +184,29 @@ describe("سفارش‌ها", () => {
     expect(wb.orders().orders!.list).toHaveLength(0);
   });
 });
+
+describe("مشتری‌ها و پیام مشتری", () => {
+  const place = (wb: ReturnType<typeof bench>["wb"], customer: string, contact: string) =>
+    wb.placeOrder(new URLSearchParams({ title: "Belo", customer, contact, size: "41", salePrice: "15000000", landedCost: "13000000" }));
+
+  it("هر سفارش پیام آماده‌ی مشتری دارد", () => {
+    const { wb } = bench();
+    place(wb, "سارا", "@sara");
+    expect(wb.orders().orders!.list[0]!.message).toContain("سارا عزیز");
+  });
+
+  it("زبانه‌ی مشتری‌ها و سفارش‌های یک مشتری", () => {
+    const { wb } = bench();
+    place(wb, "سارا", "@sara");
+    place(wb, "سارا", "@sara");
+    place(wb, "مریم", "");
+    const view = wb.orders({}, { view: "customers" }).orders!;
+    expect(view.view).toBe("customers");
+    expect(view.customers!.map((c) => c.orders).sort()).toEqual([1, 2]);
+    const sara = view.customers!.find((c) => c.name === "سارا")!;
+    const only = wb.orders({}, { customer: sara.key }).orders!;
+    expect(only.list).toHaveLength(2);
+    expect(only.customer).toEqual({ key: sara.key, name: "سارا" });
+    expect(wb.orders().orders!.names).toEqual(expect.arrayContaining(["سارا", "مریم"]));
+  });
+});
