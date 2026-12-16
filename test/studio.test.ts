@@ -928,9 +928,22 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
         orders: 2,
         sales: 15_990_000 * 3,
         profit: (15_990_000 - 14_200_000) * 3,
-        deposits: 5_000_000,
+        received: 5_000_000,
         remaining: 15_990_000 * 3 - 5_000_000,
       });
+    });
+
+    it("بقیه‌ی پول: همه یا بخشی؛ بیشتر از مانده نه", () => {
+      const s = studio();
+      const id = s.createOrder(order({ quantity: "2" })); // ۳۱٬۹۸۰٬۰۰۰ − ۵٬۰۰۰٬۰۰۰
+      s.recordPayment(id, "۶٬۰۰۰٬۰۰۰");
+      expect(s.listOrders()[0]).toMatchObject({ paid: 6_000_000, remaining: 20_980_000 });
+      expect(() => s.recordPayment(id, "30000000")).toThrow(UserError);
+      expect(() => s.recordPayment(id, "0")).toThrow(UserError);
+      s.recordPayment(id, "");
+      expect(s.listOrders()[0]).toMatchObject({ paid: 26_980_000, remaining: 0 });
+      expect(() => s.recordPayment(id, "")).toThrow(UserError);
+      expect(s.monthSummary()).toMatchObject({ received: 31_980_000, remaining: 0 });
     });
   });
 });

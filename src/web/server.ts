@@ -307,11 +307,12 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       return;
     }
 
-    if (req.method === "POST" && (url.pathname === "/orders/status" || url.pathname === "/orders/delete" || url.pathname === "/orders/sent")) {
+    if (req.method === "POST" && (url.pathname === "/orders/status" || url.pathname === "/orders/delete" || url.pathname === "/orders/sent" || url.pathname === "/orders/pay")) {
       const form = new URLSearchParams(await readBody(req));
       try {
         if (url.pathname === "/orders/status") studio.setOrderStatus(Number(form.get("id")), form.get("status") ?? "");
         else if (url.pathname === "/orders/delete") studio.deleteOrder(Number(form.get("id")));
+        else if (url.pathname === "/orders/pay") studio.recordPayment(Number(form.get("id")), form.get("amount") ?? "");
         else studio.markOrdered(form.getAll("id").map(Number));
       } catch (e) {
         if (!(e instanceof UserError)) throw e;

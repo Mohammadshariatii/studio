@@ -367,6 +367,7 @@ export function createStudio({ store, clock }: StudioDeps) {
         salePrice,
         landedCost: Math.max(0, Math.round(input.landedCost || 0)),
         deposit,
+        paid: 0,
         status: "new",
         note: text(input.note, 300),
       });
@@ -374,7 +375,18 @@ export function createStudio({ store, clock }: StudioDeps) {
 
     /** سفارش‌ها، جدیدترین اول، با مانده‌ی هر کدام. */
     listOrders(): (Order & { remaining: number })[] {
-      return store.listOrders().map((o) => ({ ...o, remaining: o.salePrice * o.quantity - o.deposit }));
+      return store.listOrders().map((o) => ({ ...o, remaining: o.salePrice * o.quantity - o.deposit - o.paid }));
+    },
+
+    /** مشتری پول داد؛ مبلغ خالی یعنی همه‌ی مانده. */
+    recordPayment(id: number, amount: string) {
+      const o = this.listOrders().find((x) => x.id === id);
+      if (!o) throw new UserError("این سفارش پیدا نشد.");
+      if (o.remaining <= 0) throw new UserError("این سفارش مانده‌ای ندارد.");
+      const value = blank(amount) ? o.remaining : toMinorUnits(amount, 0);
+      if (value <= 0) throw new UserError("مبلغ باید بیشتر از صفر باشد.");
+      if (value > o.remaining) throw new UserError("مبلغ از مانده‌ی این سفارش بیشتر است.");
+      store.addOrderPayment(id, value);
     },
 
     setOrderStatus(id: number, status: string) {
@@ -418,14 +430,14 @@ export function createStudio({ store, clock }: StudioDeps) {
       const list = store.listOrders().filter((o) => o.status !== "cancelled" && label(new Date(o.createdAt)) === current);
       const sum = (f: (o: Order) => number) => list.reduce((a, o) => a + f(o), 0);
       const sales = sum((o) => o.salePrice * o.quantity);
-      const deposits = sum((o) => o.deposit);
+      const received = sum((o) => o.deposit + o.paid);
       return {
         month: current,
         orders: list.length,
         sales,
         profit: sum((o) => (o.salePrice - o.landedCost) * o.quantity),
-        deposits,
-        remaining: sales - deposits,
+        received,
+        remaining: sales - received,
       };
     },
 

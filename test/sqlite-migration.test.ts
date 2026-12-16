@@ -254,4 +254,20 @@ describe("migration پایگاه داده", () => {
     raw.close();
     expect(createSqliteStore(path).listOrders()).toEqual([]);
   });
+
+  it("نسخه‌ی ۱۶: سفارش‌های قدیمی «بعداً داده» صفر می‌گیرند و استعلام‌ها جدول دارند", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "studio-")), "studio.sqlite");
+    const clock = () => new Date("2026-12-05T10:00:00+03:30");
+    const first = createSqliteStore(path);
+    createStudio({ store: first, clock }).createOrder({ customer: "سارا", salePrice: "1000000", landedCost: 800_000, deposit: "200000" });
+    first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec("ALTER TABLE orders DROP COLUMN paid; DROP TABLE quotes; PRAGMA user_version = 15;");
+    raw.close();
+
+    const studio = createStudio({ store: createSqliteStore(path), clock });
+    expect(studio.listOrders()[0]).toMatchObject({ paid: 0, remaining: 800_000 });
+    studio.recordPayment(studio.listOrders()[0]!.id, "");
+    expect(studio.listOrders()[0]!.remaining).toBe(0);
+  });
 });

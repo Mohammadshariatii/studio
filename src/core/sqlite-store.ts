@@ -199,12 +199,16 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
         salePrice: Number(r.sale_price),
         landedCost: Number(r.landed_cost),
         deposit: Number(r.deposit),
+        paid: Number(r.paid ?? 0),
         status: String(r.status) as OrderStatus,
         note: String(r.note),
       }));
     },
     setOrderStatus(id, status) {
       db.prepare("UPDATE orders SET status = ? WHERE id = ?").run(status, id);
+    },
+    addOrderPayment(id, amount) {
+      db.prepare("UPDATE orders SET paid = paid + ? WHERE id = ?").run(amount, id);
     },
     deleteOrder(id) {
       db.prepare("DELETE FROM orders WHERE id = ?").run(id);
@@ -291,7 +295,7 @@ function toTariff(kind: string, toman: number | null): ShippingTariff {
 }
 
 /** آخرین نسخه‌ی ساختار پایگاه داده؛ اگر فایل قدیمی‌تر است، سرور پیش از مهاجرت پشتیبان می‌گیرد. */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 function migrate(db: DatabaseSync) {
   migrateToV1(db);
@@ -309,6 +313,7 @@ function migrate(db: DatabaseSync) {
   migrateToV13(db);
   migrateToV14(db);
   migrateToV15(db);
+  migrateToV16(db);
 }
 
 function rowToProduct(row: Record<string, unknown>): StoredProduct {
@@ -364,6 +369,29 @@ function migrateToV15(db: DatabaseSync) {
       fetched_at TEXT NOT NULL
     );
     PRAGMA user_version = 15;
+    COMMIT;
+  `);
+}
+
+/**
+ * نسخه‌ی ۱۶ (۲۵ آذر ۱۴۰۵): پول گرفته‌شده بعد از پیش‌پرداخت در هر سفارش، و استعلام‌های واسطه (ticket ۰۶).
+ */
+function migrateToV16(db: DatabaseSync) {
+  if (Number(db.prepare("PRAGMA user_version").get()!.user_version) >= 16) return;
+  const hasPaid = db.prepare("PRAGMA table_info(orders)").all().some((c) => c.name === "paid");
+  db.exec(`
+    BEGIN;
+    ${hasPaid ? "" : "ALTER TABLE orders ADD COLUMN paid INTEGER NOT NULL DEFAULT 0;"}
+    CREATE TABLE IF NOT EXISTS quotes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL,
+      route_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      shipping_fee INTEGER,
+      created_at TEXT NOT NULL
+    );
+    PRAGMA user_version = 16;
     COMMIT;
   `);
 }

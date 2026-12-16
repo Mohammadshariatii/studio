@@ -117,7 +117,7 @@ export interface OrderForm {
 /** صفحه‌ی «سفارش‌ها». */
 export interface OrdersView {
   list: (Order & { remaining: number })[];
-  month: { month: string; orders: number; sales: number; profit: number; deposits: number; remaining: number };
+  month: { month: string; orders: number; sales: number; profit: number; received: number; remaining: number };
   /** پیام آماده برای واسطه (سفارش‌های «ثبت شد»). */
   message: { text: string; ids: number[] };
   /** فرم سفارش تازه، وقتی از کالا یا قیمت‌گذاری آمده یا خطا داشته. */
@@ -611,6 +611,9 @@ summary { cursor: pointer; font-weight: 600; }
 .order-status select { flex: 1; }
 .order-status button { width: auto; margin: 0; padding: 9px 14px; }
 .js .order-status button { display: none; }
+.order-pay { display: flex; gap: 8px; margin: 8px 0 0; padding: 0; border: 0; background: none; }
+.order-pay input { flex: 1; }
+.order-pay button { width: auto; margin: 0; padding: 9px 14px; }
 .due { color: var(--bad); }
 .order-form .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .order-form .landed { color: var(--muted); font-size: .9rem; }
@@ -1362,7 +1365,7 @@ function renderOrders(state: PageState): string {
     <div class="stat"><span>سفارش</span><b>${tomanFormat.format(m.orders)}</b></div>
     <div class="stat"><span>فروش</span><b>${money(m.sales)}</b></div>
     <div class="stat profit"><span>سود</span><b>${money(m.profit)}</b></div>
-    <div class="stat"><span>پیش‌پرداخت گرفته</span><b>${money(m.deposits)}</b></div>
+    <div class="stat"><span>پول گرفته‌شده</span><b>${money(m.received)}</b></div>
     <div class="stat"><span>مانده‌ی دریافت‌نشده</span><b${m.remaining > 0 ? ' class="due"' : ""}>${money(m.remaining)}</b></div>
   </div>
   <p class="ladder-note">سفارش‌های لغونشده‌ی همین ماه شمسی. سود = (قیمت فروش − قیمت تمام‌شده) × تعداد.</p>
@@ -1398,7 +1401,13 @@ function renderOrders(state: PageState): string {
   <ul class="chips">${chips.map((c) => `<li>${c}</li>`).join("")}</ul>
   <div class="row"><span>قیمت فروش</span><b>${money(x.salePrice * x.quantity)}</b></div>
   <div class="row"><span>پیش‌پرداخت</span><span>${money(x.deposit)}</span></div>
-  <div class="row"><span>مانده</span><b${x.remaining > 0 ? ' class="due"' : ""}>${money(x.remaining)}</b></div>
+  ${x.paid ? `<div class="row"><span>بعداً داده</span><span>${money(x.paid)}</span></div>` : ""}
+  <div class="row"><span>مانده</span><b${x.remaining > 0 ? ' class="due"' : ""}>${x.remaining > 0 ? money(x.remaining) : "تسویه ✓"}</b></div>
+  ${x.remaining > 0 && x.status !== "cancelled" ? `<form class="order-pay" method="post" action="/orders/pay">
+    <input type="hidden" name="id" value="${x.id}">
+    <input name="amount" inputmode="numeric" aria-label="مبلغ" placeholder="خالی = همه‌ی مانده">
+    <button type="submit">پول داد</button>
+  </form>` : ""}
   <div class="row"><span>سود</span><span>${money((x.salePrice - x.landedCost) * x.quantity)}</span></div>
   ${x.note ? `<p class="ladder-note">${escapeHtml(x.note)}</p>` : ""}
   <form class="order-status" method="post" action="/orders/status">

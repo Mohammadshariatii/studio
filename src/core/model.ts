@@ -143,6 +143,8 @@ export interface StudioStore {
   /** همه‌ی سفارش‌ها، جدیدترین اول. */
   listOrders(): Order[];
   setOrderStatus(id: number, status: OrderStatus): void;
+  /** مبلغ تازه‌ای را به پول گرفته‌شده‌ی سفارش اضافه می‌کند. */
+  addOrderPayment(id: number, amount: number): void;
   deleteOrder(id: number): void;
 }
 
@@ -185,6 +187,8 @@ export interface Order {
   salePrice: number;
   landedCost: number;
   deposit: number;
+  /** پولی که بعد از پیش‌پرداخت گرفته شده (تومان). */
+  paid: number;
   status: OrderStatus;
   note: string;
 }

@@ -70,6 +70,9 @@ export function createMemoryStore(): StudioStore {
     setOrderStatus(id, status) {
       orders = orders.map((o) => (o.id === id ? { ...o, status } : o));
     },
+    addOrderPayment(id, amount) {
+      orders = orders.map((o) => (o.id === id ? { ...o, paid: o.paid + amount } : o));
+    },
     deleteOrder(id) {
       orders = orders.filter((o) => o.id !== id);
     },
