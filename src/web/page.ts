@@ -2284,7 +2284,8 @@ const storyScript = `
     const label = en ? (i + 1) + " / " + total : new Intl.NumberFormat("fa-IR").format(i + 1) + " / " + new Intl.NumberFormat("fa-IR").format(total);
     const f = en ? SANS(600, 30) : FA(700, 32);
     const w = width(label, f) + 44;
-    const x = en ? W - 60 - w : 60, y = 52;
+    // گوشه‌ی راست: جای شروع خواندن فارسی، و دور از نشان تخفیف که گوشه‌ی چپ عکس است.
+    const x = W - 60 - w, y = 52;
     round(x, y, w, 60, 30);
     ctx.fillStyle = onDark ? "rgba(0,0,0,.4)" : (isDark(t.bg[0]) ? "rgba(255,255,255,.12)" : "rgba(255,255,255,.75)");
     ctx.fill();
