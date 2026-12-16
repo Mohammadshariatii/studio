@@ -1,6 +1,6 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
-import { iranQuery, type IranOffer } from "../core/iran-market.ts";
+import { iranQuery, summarize, type IranOffer } from "../core/iran-market.ts";
 import type { AppliedMargin, MarketPrice, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
 import type { SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
@@ -764,22 +764,25 @@ const iranScript = `
   const summary = document.getElementById("iran-summary");
   const fa = new Intl.NumberFormat("fa-IR");
   const money = (n) => fa.format(n) + " تومان";
+  // همان حساب تست‌شده‌ی هسته (iran-market.ts)، نه یک نسخه‌ی دوم.
+  const summarize = ${summarize.toString()};
   const gain = (p) => p < 0 ? '<b class="up">ضرر ' + money(-p) + '</b>' : 'سودت <b>' + money(p) + '</b>';
   function mine() {
     const r = document.querySelector("#results .route[data-landed]:not([data-landed=''])");
     return r ? { landed: Number(r.dataset.landed), sale: Number(r.dataset.sale) } : null;
   }
   function update() {
-    const prices = [...list.querySelectorAll("input[data-price]:checked")].map((c) => Number(c.dataset.price)).sort((a, b) => a - b);
+    const prices = [...list.querySelectorAll("input[data-price]:checked")].map((c) => Number(c.dataset.price));
     if (!list.querySelector("input[data-price]")) { summary.innerHTML = ""; return; }
     if (!prices.length) { summary.innerHTML = '<p class="muted">همین مدل یا همین نوع کالا از این برند پیدا نشد. از فهرست پایین، کالاهایی را که شبیه‌اند تیک بزن.</p>'; return; }
-    const low = prices[0], mid = prices.length % 2 ? prices[prices.length >> 1] : Math.round((prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2);
     const m = mine();
+    const sum = summarize(prices, m ? m.landed : 0);
+    const low = sum.lowest, mid = sum.median;
     let you = "";
     if (m) {
       const d = low - m.sale;
       you = '<p>قیمت فروش تو <b>' + money(m.sale) + '</b>؛ ' + (d > 0 ? fa.format(d) + ' تومان ارزان‌تر از ارزان‌ترین.' : d < 0 ? '<b class="up">' + fa.format(-d) + ' تومان گران‌تر از ارزان‌ترین.</b>' : 'هم‌قیمت ارزان‌ترین.') + '</p>' +
-        '<p>اگر به قیمت ارزان‌ترین بفروشی، ' + gain(low - m.landed) + (mid !== low ? '؛ به قیمت وسط، ' + gain(mid - m.landed) : '') + '.</p>';
+        '<p>اگر به قیمت ارزان‌ترین بفروشی، ' + gain(sum.profitAtLowest) + (mid !== low ? '؛ به قیمت وسط، ' + gain(sum.profitAtMedian) : '') + '.</p>';
     } else {
       you = '<p class="muted">اول قیمت کالا را حساب کن تا سودت با این قیمت‌ها را بگویم.</p>';
     }
@@ -1398,7 +1401,7 @@ function renderRateCompare(r: RoutePricing): string {
     ["قیمت فروش", r.sale?.salePrice, m.sale?.salePrice],
     ["سود", r.sale?.profit, m.sale?.profit],
   ];
-  const diff = r.routePrice !== null && m.routePrice !== null ? r.routePrice - m.routePrice : r.goodsToman - m.goodsToman;
+  const diff = m.hiddenMarkup;
   return `<table class="rate-compare">
     <thead><tr><th></th><th>نرخ واسطه<small>${tomanFormat.format(r.routeRate.toman)}</small></th><th>لیر بازار<small>${tomanFormat.format(m.rate)}، ${formatDate(m.day)}</small></th></tr></thead>
     <tbody>${rows

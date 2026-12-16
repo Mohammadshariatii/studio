@@ -113,6 +113,7 @@ describe("خلاصه‌ی قیمت‌های ایران", () => {
       lowest: 17_955_000,
       median: 20_000_000,
       profitAtLowest: 4_397_000,
+      profitAtMedian: 6_442_000,
     });
   });
 

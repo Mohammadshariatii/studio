@@ -158,6 +158,11 @@ export interface RoutePricing {
     routePrice: number | null;
     sale: SalePricing | null;
     beforeDiscount: RoutePricing["beforeDiscount"];
+    /**
+     * سهم واسطه از نرخ لیر (کارمزد پنهان): قیمت روش با نرخ واسطه منهای همان با لیر بازار.
+     * تا کرایه معلوم نیست، از روی مبلغ کالا. منفی یعنی نرخ واسطه ارزان‌تر از بازار است.
+     */
+    hiddenMarkup: number;
   } | null;
   warnings: PricingWarning[];
   /** «ارزش سفارش دارد؟»: نظر کوتاه استودیو با دلیل‌ها. */
@@ -784,6 +789,10 @@ export function createStudio({ store, clock }: StudioDeps) {
                     routePrice: alt.routePrice,
                     sale: alt.sale,
                     beforeDiscount: alt.beforeDiscount,
+                    hiddenMarkup:
+                      pricing.routePrice !== null && alt.routePrice !== null
+                        ? pricing.routePrice - alt.routePrice
+                        : pricing.goodsToman - alt.goodsToman,
                   }
                 : null,
           };

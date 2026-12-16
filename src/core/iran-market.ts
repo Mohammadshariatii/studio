@@ -327,7 +327,13 @@ export function summarize(prices: number[], landedCost: number) {
   const sorted = [...prices].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   const median = sorted.length % 2 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
-  return { count: sorted.length, lowest: sorted[0]!, median, profitAtLowest: sorted[0]! - landedCost };
+  return {
+    count: sorted.length,
+    lowest: sorted[0]!,
+    median,
+    profitAtLowest: sorted[0]! - landedCost,
+    profitAtMedian: median - landedCost,
+  };
 }
 
 /** همان جست‌وجو با اسم فارسی برند (اگر برند را می‌شناسیم)؛ بعضی سایت‌ها فقط فارسی پیدا می‌کنند. */

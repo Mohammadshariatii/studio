@@ -512,6 +512,14 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       expect(offer!.market!.salePrice!).toBeLessThan(offer!.salePrice!);
     });
 
+    it("سهم واسطه از نرخ (کارمزد پنهان) را هسته حساب می‌کند", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      const r = s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }).routes[0]!;
+      // ۱۳٬۵۵۸٬۰۰۰ − ۱۱٬۸۰۸٬۰۰۰
+      expect(r.atMarket!.hiddenMarkup).toBe(1_750_000);
+    });
+
     it("بدون نرخ بازار، مقایسه‌ای هم نیست", () => {
       const { s } = withClock("2026-12-05T10:00:00+03:30");
       expect(s.priceProduct({ sourcePrice: "1000", categoryId: "shoes" }).routes[0]!.atMarket).toBeNull();
