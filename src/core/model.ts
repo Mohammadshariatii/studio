@@ -145,7 +145,25 @@ export interface StudioStore {
   setOrderStatus(id: number, status: OrderStatus): void;
   /** مبلغ تازه‌ای را به پول گرفته‌شده‌ی سفارش اضافه می‌کند. */
   addOrderPayment(id: number, amount: number): void;
+  insertQuote(quote: Omit<Quote, "id">): number;
+  /** همه‌ی استعلام‌ها، جدیدترین روز اول. */
+  listQuotes(): Quote[];
+  deleteQuote(id: number): void;
+  saveCategoryWeight(categoryId: string, grams: number): void;
   deleteOrder(id: number): void;
+}
+
+/** قیمتی که واسطه برای یک کالا گفته (استعلام)؛ تومان. */
+export interface Quote {
+  id: number;
+  productId: number;
+  routeId: string;
+  /** روزی که واسطه قیمت داد (YYYY-MM-DD). */
+  day: string;
+  amount: number;
+  /** کرایه‌ی علی‌الحسابی که واسطه گفته، اگر گفته. */
+  shippingFee: number | null;
+  createdAt: string;
 }
 
 /** نرخ لیر بازار آزاد در یک روز (tgju)؛ گرفتن دوباره در همان روز جای قبلی را می‌گیرد. */

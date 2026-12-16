@@ -207,6 +207,29 @@ export function createSqliteStore(path: string): StudioStore & { close(): void }
     setOrderStatus(id, status) {
       db.prepare("UPDATE orders SET status = ? WHERE id = ?").run(status, id);
     },
+    insertQuote(q) {
+      const r = db
+        .prepare("INSERT INTO quotes (product_id, route_id, day, amount, shipping_fee, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(q.productId, q.routeId, q.day, q.amount, q.shippingFee, q.createdAt);
+      return Number(r.lastInsertRowid);
+    },
+    listQuotes() {
+      return db.prepare("SELECT * FROM quotes ORDER BY day DESC, id DESC").all().map((r) => ({
+        id: Number(r.id),
+        productId: Number(r.product_id),
+        routeId: String(r.route_id),
+        day: String(r.day),
+        amount: Number(r.amount),
+        shippingFee: r.shipping_fee == null ? null : Number(r.shipping_fee),
+        createdAt: String(r.created_at),
+      }));
+    },
+    deleteQuote(id) {
+      db.prepare("DELETE FROM quotes WHERE id = ?").run(id);
+    },
+    saveCategoryWeight(categoryId, grams) {
+      db.prepare("UPDATE categories SET default_weight_grams = ? WHERE id = ?").run(grams, categoryId);
+    },
     addOrderPayment(id, amount) {
       db.prepare("UPDATE orders SET paid = paid + ? WHERE id = ?").run(amount, id);
     },

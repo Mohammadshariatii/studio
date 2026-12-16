@@ -842,6 +842,86 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
     });
   });
 
+  describe("استعلام واسطه و کرایه‌ی دستی", () => {
+    const at = (iso: string) => () => new Date(iso);
+    const belo = { input: { sourcePrice: "1989.06", categoryId: "shoes" }, title: "Belo", link: "", note: "" };
+    const tudors = { input: { sourcePrice: "908.46", categoryId: "knit" }, title: "Tudors", link: "", note: "" };
+
+    it("استعلام‌های Belo و Tudors با فرمول جور است (✓)", () => {
+      const s = studio();
+      s.recordQuote(s.saveProduct(belo), { amount: "13558000" });
+      s.recordQuote(s.saveProduct(tudors), { amount: "۶٬۲۲۰٬۰۰۰", shippingFee: "325000" });
+      const list = s.listQuotes();
+      expect(list.map((q) => [q.productTitle, q.status, q.expected])).toEqual([
+        ["Tudors", "ok", 6_220_000],
+        ["Belo", "ok", 13_558_000],
+      ]);
+    });
+
+    it("فاصله‌ی بیش از ۱٬۰۰۰ تومان: انحراف از فرمول، با مقدار و جهت", () => {
+      const s = studio();
+      s.recordQuote(s.saveProduct(belo), { amount: "13600000" });
+      expect(s.listQuotes()[0]).toMatchObject({ status: "off", gap: 42_000 });
+    });
+
+    it("با نرخ واسطه‌ی روز استعلام حساب می‌شود، نه نرخ امروز", () => {
+      const store = makeStore();
+      const first = createStudio({ store, clock: at("2026-12-05T10:00:00+03:30") });
+      const id = first.saveProduct(belo);
+      const s = createStudio({ store, clock: at("2026-12-08T10:00:00+03:30") });
+      s.setRouteRate("intermediary-tr", "7000");
+      s.recordQuote(id, { amount: "13558000", day: "2026-12-05" });
+      expect(s.listQuotes()[0]).toMatchObject({ status: "ok", day: "2026-12-05" });
+    });
+
+    it("ورودی اشتباه پیام می‌شود؛ حذف استعلام", () => {
+      const s = studio();
+      const id = s.saveProduct(belo);
+      expect(() => s.recordQuote(999, { amount: "1000" })).toThrow(UserError);
+      expect(() => s.recordQuote(id, { amount: "0" })).toThrow(UserError);
+      expect(() => s.recordQuote(id, { amount: "1000", day: "2027-01-01" })).toThrow(UserError);
+      const q = s.recordQuote(id, { amount: "13558000" });
+      s.deleteQuote(q);
+      expect(s.listQuotes()).toEqual([]);
+    });
+
+    it("کرایه‌ای که واسطه گفته جای کرایه‌ی تعرفه را می‌گیرد؛ دسته‌ی استعلامی هم قیمت قطعی می‌گیرد", () => {
+      const s = studio();
+      const r = intermediary(s.priceProduct({ sourcePrice: "1500", categoryId: "perfume", shippingFeeToman: "400000" }));
+      expect(r.shippingFee).toBe(400_000);
+      expect(r.shippingEstimated).toBe(false);
+      expect(r.warnings.some((w) => w.kind === "estimated-shipping")).toBe(false);
+      expect(r.routePrice).toBe(Math.floor((1500 * 6490 + 400_000) / 1000) * 1000);
+      expect(() => s.priceProduct({ sourcePrice: "1500", categoryId: "perfume", shippingFeeToman: "-5" })).toThrow(UserError);
+    });
+  });
+
+  describe("پیشنهاد وزن هر دسته از وزن‌های واقعی", () => {
+    const knit = (w: string) => ({ input: { sourcePrice: "900", categoryId: "knit", weightKg: w }, title: "ژاکت", link: "", note: "" });
+
+    it("با دست‌کم دو وزن واقعی که با پیش‌فرض فرق دارند، میانگین پیشنهاد می‌شود و با تأیید جایگزین", () => {
+      const s = studio();
+      s.saveProduct(knit("0.7"));
+      expect(s.weightSuggestions()).toEqual([]);
+      s.saveProduct(knit("0.8"));
+      s.saveProduct({ input: { sourcePrice: "900", categoryId: "knit" }, title: "بی‌وزن", link: "", note: "" });
+      expect(s.weightSuggestions()).toEqual([
+        { categoryId: "knit", categoryName: "بافت و ژاکت", currentGrams: 500, averageGrams: 750, samples: 2 },
+      ]);
+      s.applyWeightSuggestion("knit");
+      expect(s.listCategories().find((c) => c.id === "knit")!.defaultWeightGrams).toBe(750);
+      expect(s.weightSuggestions()).toEqual([]);
+    });
+
+    it("میانگین نزدیک پیش‌فرض (کمتر از ۱۰٪ فرق) پیشنهاد نمی‌شود", () => {
+      const s = studio();
+      s.saveProduct(knit("0.5"));
+      s.saveProduct(knit("0.52"));
+      expect(s.weightSuggestions()).toEqual([]);
+      expect(() => s.applyWeightSuggestion("knit")).toThrow(UserError);
+    });
+  });
+
   describe("سفارش‌ها", () => {
     const at = (iso: string) => () => new Date(iso);
     const shoes = { sourcePrice: "1989.06", categoryId: "shoes" };

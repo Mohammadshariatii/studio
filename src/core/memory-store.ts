@@ -1,5 +1,5 @@
 import { emptyShop } from "./story.ts";
-import type { Category, MarketRate, Order, PurchaseRoute, RouteRate, StoredProduct, StudioStore } from "./model.ts";
+import type { Category, MarketRate, Order, PurchaseRoute, Quote, RouteRate, StoredProduct, StudioStore } from "./model.ts";
 import { seedCategories, seedRouteRates, seedRoutes, seedSettings } from "./seed.ts";
 
 /** ذخیره‌سازی در حافظه‌ی موقت، با داده‌ی اولیه؛ برای تست‌ها. */
@@ -15,6 +15,8 @@ export function createMemoryStore(): StudioStore {
   const market = new Map<string, MarketRate>();
   let shop = { ...emptyShop };
   let orders: Order[] = [];
+  let quotes: Quote[] = [];
+  let nextQuote = 1;
   let nextOrder = 1;
 
   return {
@@ -69,6 +71,19 @@ export function createMemoryStore(): StudioStore {
     listOrders: () => orders.map((o) => ({ ...o })).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id),
     setOrderStatus(id, status) {
       orders = orders.map((o) => (o.id === id ? { ...o, status } : o));
+    },
+    insertQuote(q) {
+      const id = nextQuote++;
+      quotes.push({ ...q, id });
+      return id;
+    },
+    listQuotes: () => quotes.map((q) => ({ ...q })).sort((a, b) => b.day.localeCompare(a.day) || b.id - a.id),
+    deleteQuote(id) {
+      quotes = quotes.filter((q) => q.id !== id);
+    },
+    saveCategoryWeight(categoryId, grams) {
+      const c = categories.find((x) => x.id === categoryId);
+      if (c) c.defaultWeightGrams = grams;
     },
     addOrderPayment(id, amount) {
       orders = orders.map((o) => (o.id === id ? { ...o, paid: o.paid + amount } : o));

@@ -9,6 +9,7 @@ import {
   type RouteRate,
   type MarketRate,
   type PurchaseRoute,
+  type Quote,
   type ShippingTariff,
   type SavedRoutePrice,
   type StoredProduct,
@@ -44,6 +45,29 @@ export interface PriceInput {
   originalPrice?: string;
   /** قیمت موقت Trendyol (Flaş Ürün)؛ فقط در نظر استودیو گفته می‌شود. */
   flash?: boolean;
+  /** کرایه‌ای که واسطه برای همین کالا گفته (تومان)؛ جای کرایه‌ی تعرفه را می‌گیرد. */
+  shippingFeeToman?: string;
+}
+
+/** استعلام واسطه با نتیجه‌ی مقایسه با فرمول. */
+export interface QuoteView extends Quote {
+  productTitle: string;
+  link: string;
+  /** قیمت روش با نرخ همان روز؛ اگر حساب نشد null. */
+  expected: number | null;
+  /** مبلغ استعلام منهای فرمول؛ مثبت یعنی واسطه بیشتر گرفته. */
+  gap: number | null;
+  /** ok: تا ۱٬۰۰۰ تومان فاصله؛ off: انحراف از فرمول؛ unknown: حساب نشد. */
+  status: "ok" | "off" | "unknown";
+}
+
+/** پیشنهاد وزن پیش‌فرض یک دسته از میانگین وزن‌های واقعی کالاهایش. */
+export interface WeightSuggestion {
+  categoryId: string;
+  categoryName: string;
+  currentGrams: number | null;
+  averageGrams: number;
+  samples: number;
 }
 
 /** کالایی که ذخیره یا ویرایش می‌شود. */
@@ -261,6 +285,8 @@ const sortKeys = (o: Record<string, unknown>) => Object.fromEntries(Object.entri
 
 /** آف کمتر از این در پست ارزش گفتن ندارد. */
 const MIN_POST_PERCENT_OFF = 5;
+/** فاصله‌ی استعلام با فرمول تا این مقدار (تومان) یعنی ✓. */
+const QUOTE_TOLERANCE = 1000;
 
 /** کارت یک کالای مشابه که افزونه از صفحه‌ی Trendyol خوانده. */
 export interface SimilarCard {
@@ -519,6 +545,71 @@ export function createStudio({ store, clock }: StudioDeps) {
       store.saveMarketRate({ day: tehranDate(now), toman, fetchedAt: now.toISOString() });
     },
 
+    /** قیمتی که واسطه برای یک کالای ذخیره‌شده گفته؛ روز خالی یعنی امروز. */
+    recordQuote(productId: number, q: { amount: string; day?: string; shippingFee?: string }): number {
+      if (!store.getProduct(productId)) throw new UserError("این کالا پیدا نشد.");
+      const amount = toMinorUnits(q.amount, 0);
+      if (amount <= 0) throw new UserError("مبلغی که واسطه گفته را بنویس.");
+      const today = tehranDate(clock());
+      const day = blank(q.day) ? today : q.day.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today) throw new UserError("تاریخ استعلام درست نیست.");
+      const shippingFee = blank(q.shippingFee) ? null : toMinorUnits(q.shippingFee, 0);
+      if (shippingFee !== null && shippingFee < 0) throw new UserError("کرایه نمی‌تواند منفی باشد.");
+      const route = store.listRoutes().find((r) => r.active);
+      if (!route) throw new UserError("هیچ روش خرید فعالی نیست.");
+      return store.insertQuote({ productId, routeId: route.id, day, amount, shippingFee, createdAt: clock().toISOString() });
+    },
+
+    /** همه‌ی استعلام‌ها، جدیدترین اول، با مقایسه با فرمول (نرخ روش همان روز، بدون هزینه‌های جانبی). */
+    listQuotes(filter: { productId?: number } = {}): QuoteView[] {
+      return store
+        .listQuotes()
+        .filter((q) => filter.productId === undefined || q.productId === filter.productId)
+        .flatMap((q) => {
+          const p = store.getProduct(q.productId);
+          if (!p) return [];
+          let expected: number | null = null;
+          try {
+            const input = { ...(p.input as unknown as PriceInput) };
+            if (q.shippingFee !== null) input.shippingFeeToman = String(q.shippingFee);
+            expected = this.priceProduct(input, { on: q.day }).routes.find((r) => r.routeId === q.routeId)?.routePrice ?? null;
+          } catch (e) {
+            if (!(e instanceof UserError)) throw e;
+          }
+          const gap = expected === null ? null : q.amount - expected;
+          const status: QuoteView["status"] = gap === null ? "unknown" : Math.abs(gap) <= QUOTE_TOLERANCE ? "ok" : "off";
+          return [{ ...q, productTitle: p.title || "بی‌نام", link: p.link, expected, gap, status }];
+        });
+    },
+
+    deleteQuote: (id: number) => store.deleteQuote(id),
+
+    /** دسته‌هایی که میانگین وزن واقعی کالاهایشان (دست‌کم دو تا) ۱۰٪ یا بیشتر با وزن پیش‌فرض فرق دارد. */
+    weightSuggestions(): WeightSuggestion[] {
+      const weights = new Map<string, number[]>();
+      for (const p of store.listProducts()) {
+        const w = p.input.weightKg;
+        if (typeof w !== "string" || blank(w)) continue;
+        const grams = toMinorUnits(w, 3);
+        if (grams > 0) weights.set(p.categoryId, [...(weights.get(p.categoryId) ?? []), grams]);
+      }
+      return store.listCategories().flatMap((c) => {
+        const list = weights.get(c.id) ?? [];
+        if (list.length < 2) return [];
+        const averageGrams = Math.round(list.reduce((a, b) => a + b, 0) / list.length / 10) * 10;
+        const current = c.defaultWeightGrams ?? null;
+        if (current !== null && Math.abs(averageGrams - current) < current * 0.1) return [];
+        return [{ categoryId: c.id, categoryName: c.name, currentGrams: current, averageGrams, samples: list.length }];
+      });
+    },
+
+    /** وزن پیشنهادی دسته را به‌جای وزن پیش‌فرض می‌گذارد (فقط با تأیید کاربر). */
+    applyWeightSuggestion(categoryId: string) {
+      const s = this.weightSuggestions().find((x) => x.categoryId === categoryId);
+      if (!s) throw new UserError("برای این دسته پیشنهاد وزنی نیست.");
+      store.saveCategoryWeight(categoryId, s.averageGrams);
+    },
+
     /** نرخ روش امروز (به وقت تهران) را ثبت می‌کند. */
     setRouteRate(routeId: string, rawToman: string) {
       if (!store.listRoutes().some((r) => r.id === routeId && r.active)) {
@@ -654,8 +745,9 @@ export function createStudio({ store, clock }: StudioDeps) {
       );
     },
 
-    priceProduct(input: PriceInput) {
-      const today = tehranDate(clock());
+    /** قیمت یک کالا با همه‌ی روش‌ها؛ با on، با نرخ روش همان روز (برای مقایسه‌ی استعلام). */
+    priceProduct(input: PriceInput, opts: { on?: string } = {}) {
+      const today = opts.on ?? tehranDate(clock());
       const markets = marketRates(today);
       const kurus = toMinorUnits(input.sourcePrice, 2);
       if (kurus <= 0) throw new UserError("قیمت باید بیشتر از صفر باشد.");
@@ -676,6 +768,8 @@ export function createStudio({ store, clock }: StudioDeps) {
       if (!blank(input.volumeMl) && toMinorUnits(input.volumeMl, 1) <= 0) {
         throw new UserError("حجم باید بیشتر از صفر باشد؛ اگر نمی‌دانی، خالی بگذار.");
       }
+      const manualShipping = blank(input.shippingFeeToman) ? undefined : toMinorUnits(input.shippingFeeToman, 0);
+      if (manualShipping !== undefined && manualShipping < 0) throw new UserError("کرایه نمی‌تواند منفی باشد.");
       const weightGrams = !blank(input.weightKg)
         ? toMinorUnits(input.weightKg, 3)
         : !blank(input.volumeMl) && LIQUID_CATEGORIES.has(category.id)
@@ -691,7 +785,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             goodsToman: toWholeToman(goodsMilli),
             originalGoodsToman: originalKurus > kurus ? toWholeToman(originalKurus * rateToman * 10) : null,
           };
-          if (tariff.kind === "quote" && tariff.estimateTomanPerKg === undefined) {
+          if (manualShipping === undefined && tariff.kind === "quote" && tariff.estimateTomanPerKg === undefined) {
             return {
               ...base,
               shippingFee: null,
@@ -703,9 +797,11 @@ export function createStudio({ store, clock }: StudioDeps) {
               warnings,
             };
           }
-          const shippingEstimated = tariff.kind === "quote";
+          const shippingEstimated = manualShipping === undefined && tariff.kind === "quote";
           let shippingMilli: number;
-          if (tariff.kind === "per-item") {
+          if (manualShipping !== undefined) {
+            shippingMilli = manualShipping * MILLI;
+          } else if (tariff.kind === "per-item") {
             shippingMilli = tariff.tomanPerItem * MILLI;
           } else {
             if (weightGrams === undefined) throw new UserError(`وزن «${category.name}» معلوم نیست`);

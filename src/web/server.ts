@@ -243,6 +243,33 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       return;
     }
 
+    if (req.method === "POST" && url.pathname === "/category-weight") {
+      const form = new URLSearchParams(await readBody(req));
+      try {
+        studio.applyWeightSuggestion(form.get("categoryId") ?? "");
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, { ...(await settingsState()), settingsMessage: { ok: false, text: e.message } });
+      }
+      res.writeHead(303, { location: "/settings?saved=1#settings" }).end();
+      return;
+    }
+
+    if (req.method === "POST" && (url.pathname === "/quotes" || url.pathname === "/quotes/delete")) {
+      const form = new URLSearchParams(await readBody(req));
+      const productId = Number(form.get("productId"));
+      try {
+        if (url.pathname === "/quotes") {
+          studio.recordQuote(productId, { amount: form.get("amount") ?? "", shippingFee: form.get("shippingFee") ?? "" });
+        } else studio.deleteQuote(Number(form.get("id")));
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, productsState("", "", { error: e.message }));
+      }
+      res.writeHead(303, { location: url.pathname === "/quotes" ? `/products?quoted=1#p-${productId}` : "/products" }).end();
+      return;
+    }
+
     if (req.method === "POST" && url.pathname === "/shop") {
       const form = new URLSearchParams(await readBody(req));
       studio.saveShop({
@@ -330,18 +357,8 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/products") {
-      const query = url.searchParams.get("q") ?? "";
-      const categoryId = url.searchParams.get("category") ?? "";
-      return sendPage(res, {
-        ...baseState(),
-        page: "products",
-        products: {
-          list: studio.listProducts({ query, categoryId }),
-          query,
-          categoryId,
-          ...(url.searchParams.get("saved") ? { message: "✓ ذخیره شد." } : {}),
-        },
-      });
+      const message = url.searchParams.get("saved") ? "✓ ذخیره شد." : url.searchParams.get("quoted") ? "✓ قیمت واسطه ثبت شد." : undefined;
+      return sendPage(res, productsState(url.searchParams.get("q") ?? "", url.searchParams.get("category") ?? "", message ? { message } : {}));
     }
 
     if (req.method === "POST" && url.pathname === "/results") {
@@ -437,6 +454,15 @@ function backupState(): PageState["backup"] {
   };
 }
 
+/** صفحه‌ی «کالاها» با استعلام‌های واسطه. */
+function productsState(query: string, categoryId: string, extra: { message?: string; error?: string } = {}): PageState {
+  return {
+    ...baseState(),
+    page: "products",
+    products: { list: studio.listProducts({ query, categoryId }), query, categoryId, quotes: studio.listQuotes(), ...extra },
+  };
+}
+
 /** صفحه‌ی تنظیمات با بخش «دسترسی از گوشی». */
 async function settingsState(phoneMessage?: PhoneAccessView["message"]): Promise<PageState> {
   const url = lanUrl();
@@ -445,7 +471,7 @@ async function settingsState(phoneMessage?: PhoneAccessView["message"]): Promise
     ...(url ? { url, qrSvg: await QRCode.toString(url, { type: "svg", margin: 1 }) } : {}),
     ...(phoneMessage ? { message: phoneMessage } : {}),
   };
-  return { ...baseState(), page: "settings", phone, shop: studio.getShop() };
+  return { ...baseState(), page: "settings", phone, shop: studio.getShop(), weightSuggestions: studio.weightSuggestions() };
 }
 
 /** آدرس مک روی وای‌فای خانه، مثل http://192.168.1.5:4173 */

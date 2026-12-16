@@ -1,7 +1,7 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import { iranQuery, summarize, type IranOffer } from "../core/iran-market.ts";
-import type { AppliedMargin, MarketPrice, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
+import type { AppliedMargin, MarketPrice, PriceInput, ProductView, QuoteView, RoutePricing, RouteRateStatus, SimilarOffer, WeightSuggestion } from "../core/studio.ts";
 import type { Order, SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
 
@@ -71,7 +71,9 @@ export interface PageState {
   /** وضعیت پشتیبان روزانه (ticket ۱۲). */
   backup?: { dir: string; lastAt?: string; stale: boolean; error?: string; restoredFrom?: string };
   /** صفحه‌ی «کالاها». */
-  products?: { list: ProductView[]; query: string; categoryId: string; message?: string };
+  products?: { list: ProductView[]; query: string; categoryId: string; message?: string; error?: string; quotes?: QuoteView[] };
+  /** پیشنهاد وزن دسته‌ها از وزن‌های واقعی، در تنظیمات. */
+  weightSuggestions?: WeightSuggestion[];
   /** بخش «دسترسی از گوشی» در تنظیمات (فقط روی خود مک). */
   phone?: PhoneAccessView;
   /** صفحه‌ی ورود گوشی. */
@@ -611,6 +613,18 @@ summary { cursor: pointer; font-weight: 600; }
 .order-status select { flex: 1; }
 .order-status button { width: auto; margin: 0; padding: 9px 14px; }
 .js .order-status button { display: none; }
+.quote-box summary { cursor: pointer; color: var(--accent); font-size: .9rem; margin-top: 8px; }
+.quote-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; border: 0; background: none; }
+.quote-form input { flex: 1 1 160px; }
+.quote-form button { width: auto; margin: 0; padding: 9px 16px; }
+.quote-line { font-size: .9rem; flex-wrap: wrap; }
+.quote-line > span:last-child { display: flex; align-items: center; gap: 6px; }
+.quote-del { display: inline; padding: 0; margin: 0; border: 0; background: none; }
+.quote-del button { width: auto; margin: 0; padding: 0 6px; background: none; color: var(--muted); border: 0; font-size: 1.1rem; }
+.quotes-all summary { cursor: pointer; font-weight: 700; }
+.weight-suggest { margin-top: 16px; padding-top: 12px; border-top: 1.5px dashed var(--line); }
+.weight-suggest h3 { margin: 0 0 4px; font-size: 1rem; }
+.muted { color: var(--muted); }
 .order-pay { display: flex; gap: 8px; margin: 8px 0 0; padding: 0; border: 0; background: none; }
 .order-pay input { flex: 1; }
 .order-pay button { width: auto; margin: 0; padding: 9px 14px; }
@@ -666,7 +680,7 @@ summary { cursor: pointer; font-weight: 600; }
 function renderMain(state: PageState, options: string): string {
   const v = state.values;
   const more = Boolean(
-    v.weightKg || v.volumeMl || v.marginPercent || v.marginFixedToman,
+    v.weightKg || v.volumeMl || v.marginPercent || v.marginFixedToman || v.shippingFeeToman,
   );
   return `${renderBackupBanner(state.backup)}${renderRateBanner(state)}
 ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
@@ -682,11 +696,13 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
   <label class="check"><input type="checkbox" id="discounted" name="discounted"${v.discounted ? " checked" : ""}> تخفیف خورده (سود بیشتر)</label>
 
   <details${more ? " open" : ""}>
-    <summary>بیشتر: وزن، قبل از تخفیف، سود دلخواه</summary>
+    <summary>بیشتر: وزن، کرایه، قبل از تخفیف، سود دلخواه</summary>
     <label for="originalPrice">قیمت قبل از تخفیف (لیر)</label>
     <input id="originalPrice" name="originalPrice" inputmode="decimal" value="${escapeHtml(v.originalPrice)}" placeholder="قیمت خط‌خورده؛ برای «قیمت قبل» در پست">
     <label for="weightKg">وزن (کیلو)</label>
     <input id="weightKg" name="weightKg" inputmode="decimal" value="${escapeHtml(v.weightKg)}" placeholder="خالی = وزن معمول دسته">
+    <label for="shippingFeeToman">کرایه‌ای که واسطه گفته (تومان)</label>
+    <input id="shippingFeeToman" name="shippingFeeToman" inputmode="numeric" value="${escapeHtml(v.shippingFeeToman)}" placeholder="خالی = طبق تعرفه‌ی دسته">
     <label for="volumeMl">حجم عطر (میل)</label>
     <input id="volumeMl" name="volumeMl" inputmode="decimal" value="${escapeHtml(v.volumeMl)}" placeholder="مثلاً ۱۰۰">
     <label for="marginPercent">سود دلخواه (درصد)</label>
@@ -1260,7 +1276,42 @@ function renderSettings(state: PageState): string {
     <p class="note">اگر برای دسته‌ای درصد یا مبلغ بنویسی، آن دسته از پله‌ها پیروی نمی‌کند. کف سود و سود تخفیف روی آن هم هست.</p>
     ${categoryRows}
   </details>
+  ${renderWeightSuggestions(state.weightSuggestions)}
 </section>`;
+}
+
+/** پیشنهاد وزن پیش‌فرض دسته‌ها از میانگین وزن‌های واقعی؛ فقط با تأیید کاربر جایگزین می‌شود. */
+function renderWeightSuggestions(list: WeightSuggestion[] | undefined): string {
+  if (!list?.length) return "";
+  const kg = (g: number) => `${decimalFormat.format(g / 1000)} کیلو`;
+  return `<div class="weight-suggest">
+    <h3>پیشنهاد وزن دسته‌ها</h3>
+    <p class="note">از روی وزن‌هایی که خودت برای کالاها نوشته‌ای. تا تأیید نکنی، چیزی عوض نمی‌شود.</p>
+    ${list
+      .map(
+        (s) => `<form class="inline-form" method="post" action="/category-weight">
+      <input type="hidden" name="categoryId" value="${escapeHtml(s.categoryId)}">
+      <span><b>${escapeHtml(s.categoryName)}</b>: الان ${s.currentGrams === null ? "وزن ندارد" : kg(s.currentGrams)}، میانگین ${tomanFormat.format(s.samples)} کالا ${kg(s.averageGrams)}</span>
+      <button type="submit">بگذار ${kg(s.averageGrams)}</button>
+    </form>`,
+      )
+      .join("")}
+  </div>`;
+}
+
+const QUOTE_DATE = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { timeZone: "Asia/Tehran", day: "numeric", month: "long" });
+
+/** یک استعلام با نتیجه: ✓ یا «انحراف از فرمول» با مقدار و جهت. */
+function renderQuoteLine(q: QuoteView, withTitle: boolean): string {
+  const money = (n: number) => `${tomanFormat.format(n)} تومان`;
+  const result =
+    q.status === "ok"
+      ? `<b class="ok">✓ با فرمول جور است</b>`
+      : q.status === "off"
+        ? `<b class="due">انحراف از فرمول: ${money(Math.abs(q.gap!))} ${q.gap! > 0 ? "بیشتر" : "کمتر"} از حساب استودیو (${money(q.expected!)})</b>`
+        : `<span class="muted">با فرمول حساب نشد</span>`;
+  return `<div class="row quote-line"><span>${withTitle ? `<b>${escapeHtml(q.productTitle)}</b>، ` : ""}${QUOTE_DATE.format(new Date(q.day + "T12:00:00Z"))}: واسطه گفت ${money(q.amount)}${q.shippingFee !== null ? ` (کرایه ${money(q.shippingFee)})` : ""}</span><span>${result}
+    <form class="quote-del" method="post" action="/quotes/delete" onsubmit="return confirm('این استعلام حذف شود؟')"><input type="hidden" name="id" value="${q.id}"><button type="submit" aria-label="حذف استعلام">×</button></form></span></div>`;
 }
 
 const savedAtFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
@@ -1295,7 +1346,7 @@ function renderProducts(state: PageState): string {
       const title = item.title || "بی‌نام";
       const many = item.saved.length > 1;
       const hue = CATEGORY_LOOK[item.categoryId]?.hue ?? "--muted";
-      return `<section class="card product" style="--hue: var(${hue})">
+      return `<section class="card product" id="p-${item.id}" style="--hue: var(${hue})">
   ${categoryBadge(item.categoryId)}
   <div>
   <h2>${/^https?:\/\//i.test(item.link) ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
@@ -1306,6 +1357,16 @@ function renderProducts(state: PageState): string {
     ${item.bestSizes ? `<li>سایز پرفروش: ${escapeHtml(item.bestSizes)}</li>` : ""}
   </ul>
   ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many) + marketLine(item.todayMarket.find((t) => t.routeId === s.routeId))).join("")}
+  ${(p.quotes ?? []).filter((q) => q.productId === item.id).map((q) => renderQuoteLine(q, false)).join("")}
+  <details class="quote-box">
+    <summary>ثبت قیمتی که واسطه گفت</summary>
+    <form class="quote-form" method="post" action="/quotes">
+      <input type="hidden" name="productId" value="${item.id}">
+      <input name="amount" inputmode="numeric" required aria-label="مبلغ واسطه" placeholder="مبلغ نهایی واسطه (تومان)">
+      <input name="shippingFee" inputmode="numeric" aria-label="کرایه" placeholder="کرایه‌ی علی‌الحساب (اگر گفت)">
+      <button type="submit">ثبت</button>
+    </form>
+  </details>
   <div class="actions">
     <a href="/?edit=${item.id}">باز کردن</a>
     <a class="to-story-link" href="/story?id=${item.id}" target="_blank">استوری</a>
@@ -1325,7 +1386,15 @@ function renderProducts(state: PageState): string {
   const staleBanner = stale.length
     ? `<p class="card warn"><a href="/#rates">${stale.map((r) => `${escapeHtml(r.routeName)}: ${escapeHtml(r.warning!.message)}`).join("<br>")} قیمت‌های «امروز» با همین نرخ قدیمی‌اند.</a></p>`
     : "";
-  return `${p.message ? `<p class="card ok">${escapeHtml(p.message)}</p>` : ""}${staleBanner}
+  const quotes = p.quotes ?? [];
+  const off = quotes.filter((q) => q.status === "off").length;
+  const quoteList = quotes.length
+    ? `<details class="card quotes-all"${off ? " open" : ""}><summary>استعلام‌های واسطه: ${tomanFormat.format(quotes.length)} تا${off ? `، <b class="due">${tomanFormat.format(off)} انحراف از فرمول</b>` : "، همه ✓"}</summary>
+  ${quotes.map((q) => renderQuoteLine(q, true)).join("")}
+  ${off ? `<p class="ladder-note">انحراف یعنی واسطه احتمالاً نرخ، کرایه یا رُند کردنش را عوض کرده. از خودش بپرس یا نرخ و کرایه را در استودیو درست کن.</p>` : ""}
+</details>`
+    : "";
+  return `${p.message ? `<p class="card ok">${escapeHtml(p.message)}</p>` : ""}${p.error ? `<p class="card error">${escapeHtml(p.error)}</p>` : ""}${staleBanner}${quoteList}
 <form class="search" method="get" action="/products">
   <input name="q" value="${escapeHtml(p.query)}" placeholder="جست‌وجو در اسم و یادداشت" aria-label="جست‌وجو">
   <select name="category" aria-label="دسته"><option value="">همه‌ی دسته‌ها</option>${options}</select>

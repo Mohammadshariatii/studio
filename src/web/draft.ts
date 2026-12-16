@@ -20,6 +20,7 @@ export function emptyDraft(): ProductDraft {
     discounted: false,
     flash: false,
     originalPrice: "",
+    shippingFeeToman: "",
     title: "",
     note: "",
     productId: "",
@@ -47,6 +48,7 @@ export function readDraft(params: string | URLSearchParams): ProductDraft {
     discounted: form.get("discounted") === "on",
     flash: form.get("flash") === "1",
     originalPrice: get("originalPrice"),
+    shippingFeeToman: get("shippingFeeToman"),
     title: get("title"),
     note: get("note"),
     productId: get("productId"),
@@ -85,6 +87,7 @@ export function toProductInput(d: ProductDraft): ProductInput {
   if (d.discounted) input.discounted = true;
   if (d.flash) input.flash = true;
   if (d.originalPrice) input.originalPrice = d.originalPrice;
+  if (d.shippingFeeToman) input.shippingFeeToman = d.shippingFeeToman;
   return {
     input,
     title: d.title,
