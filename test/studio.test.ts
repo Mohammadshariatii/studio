@@ -483,7 +483,33 @@ describe.each(stores)("ذخیره‌سازی: %s", (_name, makeStore) => {
       const r = s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }).routes[0]!;
       expect(r.routePrice).toBe(13_558_000);
       // ۱٬۹۸۹٫۰۶ × ۵٬۶۱۰ = ۱۱٬۱۵۸٬۶۲۶٫۶ + ۶۵۰٬۰۰۰ → ۱۱٬۸۰۸٬۰۰۰
-      expect(r.atMarket).toEqual({ rate: 5610, day: "2026-12-05", goodsToman: 11_158_626, routePrice: 11_808_000 });
+      expect(r.atMarket).toEqual(
+        expect.objectContaining({ rate: 5610, day: "2026-12-05", goodsToman: 11_158_626, routePrice: 11_808_000 }),
+      );
+    });
+
+    it("با لیر بازار، تمام‌شده و قیمت فروش و سود هم حساب می‌شوند", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      const r = s.priceProduct({ sourcePrice: "1989.06", categoryId: "shoes" }).routes[0]!;
+      const m = r.atMarket!.sale!;
+      // همان هزینه‌ی جانبی ثابت، روی قیمت روش ارزان‌تر.
+      expect(m.sideCosts.fixed).toBe(r.sale!.sideCosts.fixed);
+      expect(m.landedCost).toBeLessThan(r.sale!.landedCost);
+      expect(m.salePrice).toBeLessThan(r.sale!.salePrice);
+      expect(m.profit).toBe(m.salePrice - m.landedCost);
+    });
+
+    it("کالای ذخیره‌شده و کالاهای حراج هم قیمت لیر بازار دارند", () => {
+      const { s } = withClock("2026-12-05T10:00:00+03:30");
+      s.recordMarketRate(5610);
+      const id = s.saveProduct({ input: { sourcePrice: "1989.06", categoryId: "shoes" }, title: "کفش", link: "", note: "" });
+      const view = s.getProduct(id)!;
+      expect(view.todayMarket).toEqual([expect.objectContaining({ routeId: route, rate: 5610 })]);
+      expect(view.todayMarket[0]!.salePrice!).toBeLessThan(view.today[0]!.salePrice!);
+      const [offer] = s.compareSimilar([{ title: "کفش", link: "https://www.trendyol.com/x-p-1", sourcePrice: "1989.06", categoryId: "shoes" }]);
+      expect(offer!.market).toEqual(expect.objectContaining({ rate: 5610 }));
+      expect(offer!.market!.salePrice!).toBeLessThan(offer!.salePrice!);
     });
 
     it("بدون نرخ بازار، مقایسه‌ای هم نیست", () => {

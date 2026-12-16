@@ -1,6 +1,6 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
-import type { AppliedMargin, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
+import type { AppliedMargin, MarketPrice, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
 import type { SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
 
@@ -381,6 +381,8 @@ summary { cursor: pointer; font-weight: 600; }
 .verdict ul { margin: 0; padding-inline-start: 18px; font-size: .88rem; }
 .verdict li { margin: 2px 0; }
 .similar { margin-top: 20px; }
+.market-line { color: var(--muted); font-size: .85rem; }
+.similar-market { color: var(--muted); font-size: .8rem; }
 .similar .muted { color: var(--muted); font-size: .9rem; }
 .similar-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
 .similar-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); border-inline-start: 5px solid var(--v); background: var(--card); }
@@ -559,11 +561,14 @@ summary { cursor: pointer; font-weight: 600; }
 .rate-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; background: none; }
 .rate-form input { flex: 1; }
 .rate-form button { width: auto; margin: 0; padding: 11px 18px; }
-.rate-compare { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); }
-.rate-compare p { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0; align-items: baseline; }
-.rate-compare small { color: var(--muted); font-size: .8rem; }
-.rate-compare b { font-variant-numeric: tabular-nums; }
-.rate-compare .note { display: block; color: var(--muted); font-size: .82rem; margin-top: 6px; }
+.rate-compare { width: 100%; margin: 10px 0 0; border-collapse: collapse; background: var(--accent-soft); border-radius: 10px; overflow: hidden; caption-side: bottom; font-variant-numeric: tabular-nums; }
+.rate-compare th, .rate-compare td { padding: 5px 10px; text-align: start; font-size: .9rem; }
+.rate-compare td { font-weight: 700; }
+.rate-compare tbody th { font-weight: 400; color: var(--muted); }
+.rate-compare thead th { font-size: .82rem; vertical-align: bottom; }
+.rate-compare small { display: block; color: var(--muted); font-weight: 400; font-size: .75rem; }
+.rate-compare tr.sale td { color: var(--accent); }
+.rate-compare caption { text-align: start; color: var(--muted); font-size: .8rem; padding-top: 6px; }
 .market-form { padding: 0; border: 0; margin: 4px 0 0; background: none; }
 .market-form button { width: auto; margin: 0; padding: 6px 12px; font-size: .85rem; background: none; color: var(--accent); border: 1px solid var(--line); }
 #rates .muted { color: var(--muted); font-size: .85rem; margin: 4px 0; }
@@ -779,6 +784,7 @@ function renderSimilar(state: Pick<PageState, "similar" | "categories" | "listin
     <span class="similar-chip">${VERDICT_CHIP[x.verdict.level]}${x.percentOff >= 5 ? `، ${tomanFormat.format(x.percentOff)}٪ آف` : ""}</span>
     <span class="similar-sale">${x.salePrice === null ? "منتظر استعلام کرایه" : `فروش ${tomanFormat.format(x.salePrice)}`}</span>
     ${x.profit === null ? "" : `<span class="similar-profit">سود تو ${tomanFormat.format(x.profit)}</span>`}
+    ${x.market?.salePrice != null ? `<span class="similar-market">لیر بازار: فروش ${tomanFormat.format(x.market.salePrice)}، سود ${tomanFormat.format(x.market.profit!)}</span>` : ""}
     <span class="similar-actions">
       <a class="similar-open" href="/?${escapeHtml(full.toString())}" target="_blank" rel="noopener">قیمت‌گذاری کامل</a>
       <form method="post" action="/products" target="_blank">${hidden}<button class="link-button" type="submit">ذخیره در کالاها</button></form>
@@ -1074,6 +1080,10 @@ function renderProducts(state: PageState): string {
         : `امروز <b class="${diff > 0 ? "up" : "down"}">${money(today.salePrice)}</b>`;
     return `<div class="row"><span>${many ? escapeHtml(saved.routeName) + ": " : ""}قیمت ذخیره‌شده <b>${money(saved.salePrice)}</b></span><span>${now}</span></div>`;
   };
+  const marketLine = (m: MarketPrice | undefined) =>
+    m && m.salePrice !== null
+      ? `<div class="row market-line"><span>با لیر بازار (${tomanFormat.format(m.rate)})</span><span>فروش ${money(m.salePrice)}، سود ${money(m.profit)}</span></div>`
+      : "";
   const cards = p.list
     .map((item) => {
       const title = item.title || "بی‌نام";
@@ -1089,7 +1099,7 @@ function renderProducts(state: PageState): string {
     ${item.note ? `<li>${escapeHtml(item.note)}</li>` : ""}
     ${item.bestSizes ? `<li>سایز پرفروش: ${escapeHtml(item.bestSizes)}</li>` : ""}
   </ul>
-  ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many)).join("")}
+  ${item.saved.map((s) => line(s, item.today.find((t) => t.routeId === s.routeId), many) + marketLine(item.todayMarket.find((t) => t.routeId === s.routeId))).join("")}
   <div class="actions">
     <a href="/?edit=${item.id}">باز کردن</a>
     <a class="to-story-link" href="/story?id=${item.id}" target="_blank">استوری</a>
@@ -1232,22 +1242,27 @@ function renderMarginNote(sale: NonNullable<RoutePricing["sale"]>, settings: Pri
   return `<p class="margin-note">سود دلخواه تو: ${asked}. قیمت به ${step} گرد شد؛ هر درصدی تا ${keep}٪ همین قیمت را می‌دهد. برای قیمت بالاتر، بیش از ${keep}٪ بنویس.</p>`;
 }
 
-/** قیمت واسطه کنار همان حساب با لیر بازار (tgju)؛ فرقشان سهم واسطه از نرخ لیر است. */
+/** همه‌ی عددهای اصلی با دو نرخ: نرخ واسطه و لیر بازار (tgju). */
 function renderRateCompare(r: RoutePricing): string {
   const m = r.atMarket;
   if (!m) return "";
-  const money = (n: number) => `${tomanFormat.format(n)} تومان`;
-  // تا کرایه معلوم نیست، فقط مبلغ کالا مقایسه می‌شود.
-  const withShipping = r.routePrice !== null && m.routePrice !== null;
-  const mine = withShipping ? r.routePrice! : r.goodsToman;
-  const theirs = withShipping ? m.routePrice! : m.goodsToman;
-  const what = withShipping ? "کالا + کرایه" : "مبلغ کالا";
-  const diff = mine - theirs;
-  return `<div class="rate-compare">
-    <p><span>با نرخ واسطه <small>(${tomanFormat.format(r.routeRate.toman)})</small></span><b>${money(mine)}</b></p>
-    <p><span>با لیر بازار <small>(${tomanFormat.format(m.rate)}، ${formatDate(m.day)})</small></span><b>${money(theirs)}</b></p>
-    <p class="note">${what}. ${diff > 0 ? `واسطه ${money(diff)} روی نرخ لیر می‌گیرد.` : diff < 0 ? `نرخ واسطه ${money(-diff)} ارزان‌تر از بازار است.` : "هر دو یکی است."}</p>
-  </div>`;
+  const money = (n: number | null | undefined) => (n === null || n === undefined ? "—" : tomanFormat.format(n));
+  const rows: [string, number | null | undefined, number | null | undefined][] = [
+    ["مبلغ کالا", r.goodsToman, m.goodsToman],
+    ["کالا + کرایه", r.routePrice, m.routePrice],
+    ["تمام‌شده", r.sale?.landedCost, m.sale?.landedCost],
+    ["قیمت فروش", r.sale?.salePrice, m.sale?.salePrice],
+    ["سود", r.sale?.profit, m.sale?.profit],
+  ];
+  const diff = r.routePrice !== null && m.routePrice !== null ? r.routePrice - m.routePrice : r.goodsToman - m.goodsToman;
+  return `<table class="rate-compare">
+    <thead><tr><th></th><th>نرخ واسطه<small>${tomanFormat.format(r.routeRate.toman)}</small></th><th>لیر بازار<small>${tomanFormat.format(m.rate)}، ${formatDate(m.day)}</small></th></tr></thead>
+    <tbody>${rows
+      .filter(([, a]) => a !== undefined)
+      .map(([label, a, b]) => `<tr${label === "قیمت فروش" ? ' class="sale"' : ""}><th>${label}</th><td>${money(a)}</td><td>${money(b)}</td></tr>`)
+      .join("")}</tbody>
+    <caption>تومان. ${diff > 0 ? `واسطه روی نرخ لیر ${tomanFormat.format(diff)} تومان می‌گیرد.` : diff < 0 ? `نرخ واسطه ${tomanFormat.format(-diff)} تومان ارزان‌تر از بازار است.` : "هر دو یکی است."}</caption>
+  </table>`;
 }
 
 function renderRoute(r: RoutePricing, settings: PricingSettings): string {

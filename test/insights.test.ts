@@ -98,6 +98,7 @@ describe("نظر استودیو درباره‌ی کالا", () => {
       routeName: "واسطه",
       salePrice,
       profit: 1,
+      market: null,
       percentOff: 0,
       discounted: false,
       verdict: { level: "ok", title: "", reasons: [] },

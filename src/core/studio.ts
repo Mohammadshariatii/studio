@@ -8,6 +8,8 @@ import {
   type ProductExtra,
   type RouteRate,
   type MarketRate,
+  type PurchaseRoute,
+  type ShippingTariff,
   type SavedRoutePrice,
   type StoredProduct,
   type StudioStore,
@@ -78,6 +80,29 @@ export interface ProductView extends StoredProduct {
   input: PriceInput & Record<string, string | boolean>;
   /** اگر امروز حساب نشود (مثلاً دسته پاک شده)، خالی. */
   today: SavedRoutePrice[];
+  /** همان حساب امروز با لیر بازار (tgju)؛ بدون نرخ بازار خالی. */
+  todayMarket: MarketPrice[];
+}
+
+/** قیمت یک روش با لیر بازار، برای مقایسه با نرخ واسطه (تومان). */
+export interface MarketPrice {
+  routeId: string;
+  rate: number;
+  landedCost: number | null;
+  salePrice: number | null;
+  profit: number | null;
+}
+
+function toMarketPrice(r: RoutePricing): MarketPrice[] {
+  const m = r.atMarket;
+  if (!m) return [];
+  return [{
+    routeId: r.routeId,
+    rate: m.rate,
+    landedCost: m.sale?.landedCost ?? null,
+    salePrice: m.sale?.salePrice ?? null,
+    profit: m.sale?.profit ?? null,
+  }];
 }
 
 /** تغییر تنظیمات قیمت‌گذاری، همان‌طور که کاربر تایپ کرده؛ فیلدهای نیامده عوض نمی‌شوند. */
@@ -126,7 +151,14 @@ export interface RoutePricing {
    * همین حساب با لیر بازار (tgju)، با همان کرایه و رُند، برای دیدن سهم واسطه از نرخ.
    * routePrice تا کرایه معلوم نیست null؛ بدون نرخ بازار، کل این null.
    */
-  atMarket: { rate: number; day: string; goodsToman: number; routePrice: number | null } | null;
+  atMarket: {
+    rate: number;
+    day: string;
+    goodsToman: number;
+    routePrice: number | null;
+    sale: SalePricing | null;
+    beforeDiscount: RoutePricing["beforeDiscount"];
+  } | null;
   warnings: PricingWarning[];
   /** «ارزش سفارش دارد؟»: نظر کوتاه استودیو با دلیل‌ها. */
   verdict: Verdict;
@@ -243,6 +275,8 @@ export interface SimilarOffer extends SimilarCard {
   routeName: string;
   salePrice: number | null;
   profit: number | null;
+  /** همین کالا با لیر بازار (tgju)؛ بدون نرخ بازار null. */
+  market: MarketPrice | null;
   /** درصد آف قیمت فروش نسبت به مبلغ کالا بدون تخفیف (برای پست). */
   percentOff: number;
   discounted: boolean;
@@ -551,12 +585,15 @@ export function createStudio({ store, clock }: StudioDeps) {
 
     withToday(p: StoredProduct): ProductView {
       let today: SavedRoutePrice[] = [];
+      let todayMarket: MarketPrice[] = [];
       try {
-        today = this.priceProduct(p.input as unknown as PriceInput).routes.map(toSavedRoutePrice);
+        const routes = this.priceProduct(p.input as unknown as PriceInput).routes;
+        today = routes.map(toSavedRoutePrice);
+        todayMarket = routes.flatMap(toMarketPrice);
       } catch (e) {
         if (!(e instanceof UserError)) throw e;
       }
-      return { ...p, input: p.input as ProductView["input"], today };
+      return { ...p, input: p.input as ProductView["input"], today, todayMarket };
     },
 
     /**
@@ -583,6 +620,7 @@ export function createStudio({ store, clock }: StudioDeps) {
             routeName: route.routeName,
             salePrice: route.sale?.salePrice ?? null,
             profit: route.sale?.profit ?? null,
+            market: toMarketPrice(route)[0] ?? null,
             percentOff: route.beforeDiscount?.percentOff ?? 0,
             discounted,
             verdict: route.verdict,
@@ -627,35 +665,15 @@ export function createStudio({ store, clock }: StudioDeps) {
           ? weightFromVolume(toMinorUnits(input.volumeMl, 1))
           : category.defaultWeightGrams;
 
-      const routes: Omit<RoutePricing, "verdict">[] = store
-        .listRoutes()
-        .filter((r) => r.active)
-        .map((route) => {
-          // ticket ۰۹: وقتی چند روش هست، خطای یک روش نباید قیمت بقیه را خراب کند.
-          const rate = store.latestRouteRate(route.id, today);
-          if (!rate) throw new UserError(`برای «${route.name}» هیچ نرخی ثبت نشده`);
-          const tariff = route.tariffs[category.id];
-          if (!tariff) throw new UserError(`«${route.name}» برای «${category.name}» تعرفه ندارد`);
-
+      /** حساب یک روش با یک نرخ لیر (نرخ واسطه، یا لیر بازار برای مقایسه). */
+      const priceAt = (route: PurchaseRoute, tariff: ShippingTariff, rateToman: number) => {
           // کوروش × تومان‌برای‌هر‌لیر = صدم تومان؛ × ۱۰ = هزارم تومان.
-          const goodsMilli = kurus * rate.toman * 10;
+          const goodsMilli = kurus * rateToman * 10;
           const warnings: PricingWarning[] = [];
-          const stale = rateWarning(rate, today, markets);
-          if (stale) warnings.push(stale);
           const base = {
-            routeId: route.id,
-            routeName: route.name,
-            routeRate: { toman: rate.toman, date: rate.date },
             goodsToman: toWholeToman(goodsMilli),
-            originalGoodsToman: originalKurus > kurus ? toWholeToman(originalKurus * rate.toman * 10) : null,
-            warnings,
+            originalGoodsToman: originalKurus > kurus ? toWholeToman(originalKurus * rateToman * 10) : null,
           };
-          const market = markets[0];
-          const marketGoodsMilli = market ? kurus * market.toman * 10 : 0;
-          const atMarket = (routePrice: number | null): RoutePricing["atMarket"] =>
-            market
-              ? { rate: market.toman, day: market.day, goodsToman: toWholeToman(marketGoodsMilli), routePrice }
-              : null;
           if (tariff.kind === "quote" && tariff.estimateTomanPerKg === undefined) {
             return {
               ...base,
@@ -665,7 +683,7 @@ export function createStudio({ store, clock }: StudioDeps) {
               shippingEstimated: false,
               sale: null,
               beforeDiscount: null,
-              atMarket: atMarket(null),
+              warnings,
             };
           }
           const shippingEstimated = tariff.kind === "quote";
@@ -685,13 +703,12 @@ export function createStudio({ store, clock }: StudioDeps) {
             }
           }
           const step = route.roundDownTo * MILLI;
-          const routePriceOf = (goods: number) => toWholeToman(Math.floor((goods + shippingMilli) / step) * step);
-          const routePrice = routePriceOf(goodsMilli);
+          const routePrice = toWholeToman(Math.floor((goodsMilli + shippingMilli) / step) * step);
           const discounted = input.discounted ?? false;
           let sale = priceSale(routePrice, choice, discounted, settings);
           let beforeDiscount: RoutePricing["beforeDiscount"] = null;
           if (originalKurus > kurus) {
-            const originalGoods = toWholeToman(originalKurus * rate.toman * 10);
+            const originalGoods = toWholeToman(originalKurus * rateToman * 10);
             // سقف «قیمت بی‌تخفیف» فقط برای سود خودکار است؛ سودی که کاربر برای همین کالا نوشته، همان می‌ماند.
             const own = choice.source === "product";
             const { aboveOriginal, ...capped } = own
@@ -729,11 +746,46 @@ export function createStudio({ store, clock }: StudioDeps) {
             ...base,
             shippingFee: toWholeToman(shippingMilli),
             routePrice,
-            atMarket: atMarket(market ? routePriceOf(marketGoodsMilli) : null),
             awaitingShippingQuote: false,
             shippingEstimated,
             sale,
             beforeDiscount,
+            warnings,
+          };
+      };
+
+      const routes: Omit<RoutePricing, "verdict">[] = store
+        .listRoutes()
+        .filter((r) => r.active)
+        .map((route) => {
+          // ticket ۰۹: وقتی چند روش هست، خطای یک روش نباید قیمت بقیه را خراب کند.
+          const rate = store.latestRouteRate(route.id, today);
+          if (!rate) throw new UserError(`برای «${route.name}» هیچ نرخی ثبت نشده`);
+          const tariff = route.tariffs[category.id];
+          if (!tariff) throw new UserError(`«${route.name}» برای «${category.name}» تعرفه ندارد`);
+
+          const market = markets[0];
+          const main = priceAt(route, tariff, rate.toman);
+          const alt = market ? priceAt(route, tariff, market.toman) : null;
+          const stale = rateWarning(rate, today, markets);
+          const { warnings, ...pricing } = main;
+          return {
+            routeId: route.id,
+            routeName: route.name,
+            routeRate: { toman: rate.toman, date: rate.date },
+            ...pricing,
+            warnings: stale ? [stale, ...warnings] : warnings,
+            atMarket:
+              alt && market
+                ? {
+                    rate: market.toman,
+                    day: market.day,
+                    goodsToman: alt.goodsToman,
+                    routePrice: alt.routePrice,
+                    sale: alt.sale,
+                    beforeDiscount: alt.beforeDiscount,
+                  }
+                : null,
           };
         });
       const flags = { flash: input.flash === true, discounted: input.discounted === true };
