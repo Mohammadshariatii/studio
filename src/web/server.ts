@@ -4,19 +4,19 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
-import { listingPreset, parseSimilarCards, saleSearchUrl, type SaleFind } from "../core/similar.ts";
-import { bestSizes, parseProductFacts, productInsights } from "../core/insights.ts";
-import { buildStory } from "../core/story.ts";
+import { saleSearchUrl, type SaleFind } from "../core/similar.ts";
 import { createImageStore } from "../core/images.ts";
 import { fetchMarketRate } from "../core/market-rate.ts";
 import { brandMatcher, searchIran, type IranOffer } from "../core/iran-market.ts";
 import { createRequire } from "node:module";
-import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
+import { createStudio, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
 import { networkInterfaces } from "node:os";
 import QRCode from "qrcode";
-import { renderIranOffers, renderPage, renderResults, type FormValues, type PageState, type PhoneAccessView } from "./page.ts";
+import { renderIranOffers, renderPage, renderResults, type PageState, type PhoneAccessView } from "./page.ts";
+import { readDraft } from "./draft.ts";
+import { createWorkbench } from "./workbench.ts";
 import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
 
 // پایگاه داده‌ی اصلی بیرون از iCloud است (همگام‌سازی فایلِ در حال نوشتن خرابش می‌کند)؛
@@ -58,6 +58,12 @@ const studio = createStudio({
 });
 
 const auth = createAuth(dbPath);
+const workbench = createWorkbench({
+  studio,
+  status: () => ({ backup: backupState(), ...(marketError ? { marketError } : {}) }),
+  lastFind: () => lastFind,
+});
+const baseState = workbench.base;
 
 // جست‌وجوهای فروشگاه‌های ایران تا نیم ساعت نگه داشته می‌شوند تا هر بار باز کردن زبانه درخواست تازه نفرستد.
 type IranResult = { offers: IranOffer[]; failed: string[]; blocked: string[] };
@@ -104,28 +110,6 @@ const FONTS: Record<string, string> = { "Vazirmatn-Variable.woff2": "Vazirmatn[w
 // خود مک بی‌رمز است؛ گوشی و هر دستگاه دیگر شبکه‌ی خانه رمز می‌خواهد (ticket ۱۰).
 const HOST = "::";
 const PORT = Number(process.env.PORT ?? 4173);
-
-const emptyValues: FormValues = {
-  link: "",
-  sourcePrice: "",
-  categoryId: "shoes",
-  weightKg: "",
-  volumeMl: "",
-  marginPercent: "",
-  marginFixedToman: "",
-  discounted: false,
-  flash: false,
-  originalPrice: "",
-  title: "",
-  note: "",
-  productId: "",
-  similar: "",
-  source: "",
-  facts: "",
-  brand: "",
-  bestSizes: "",
-  images: "",
-};
 
 // آدرسی که افزونه با کالاهای یک صفحه (تا ۱۵۰ کارت) می‌سازد از سقف پیش‌فرض ۱۶ کیلوبایت بلندتر می‌شود.
 createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
@@ -272,16 +256,14 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/story") {
-      return sendPage(res, storyState(readPriceForm(await readBody(req))));
+      return sendPage(res, workbench.story(readDraft(await readBody(req))));
     }
 
     if (req.method === "GET" && url.pathname === "/story") {
       // بخش «استوری»: بدون کالا، فهرست کالاهای ذخیره‌شده برای انتخاب؛ با ?id استوری همان کالا.
       const id = url.searchParams.get("id");
-      if (!id) return sendPage(res, { ...baseState(), page: "story", storyPick: studio.listProducts() });
-      const product = studio.getProduct(Number(id));
-      if (!product) return notFound(res);
-      return sendPage(res, storyState(valuesOf(product)));
+      const state = workbench.storyOf(id ? Number(id) : undefined);
+      return state ? sendPage(res, state) : notFound(res);
     }
 
     if (req.method === "POST" && url.pathname === "/backup") {
@@ -299,15 +281,8 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/products") {
-      const values = readPriceForm(await readBody(req));
-      const product = toProductInput(values);
-      try {
-        if (values.productId) studio.updateProduct(Number(values.productId), product);
-        else studio.saveProduct(product);
-      } catch (e) {
-        if (!(e instanceof UserError)) throw e;
-        return sendPage(res, { ...baseState(), values, error: e.message });
-      }
+      const result = workbench.save(readDraft(await readBody(req)));
+      if (!result.saved) return sendPage(res, result.page);
       res.writeHead(303, { location: "/products?saved=1" }).end();
       return;
     }
@@ -335,9 +310,9 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/results") {
-      const values = readPriceForm(await readBody(req));
+      const draft = readDraft(await readBody(req));
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(renderResults({ ...priceForm(values), settings: studio.getSettings() }));
+      res.end(renderResults({ ...workbench.price(draft), settings: studio.getSettings() }));
       return;
     }
 
@@ -390,64 +365,15 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
 
     if (url.pathname !== "/") return notFound(res);
 
-    const state: PageState = baseState();
-    // سابقه‌ی قیمت همین کالا (روزهای قبل)، برای «تخفیف واقعی یا ظاهری».
-    let priceHistory: { daysAgo: number; price: number }[] | undefined;
-
-    if (req.method === "POST") {
-      state.values = readPriceForm(await readBody(req));
-      Object.assign(state, priceForm(state.values));
-    } else if (req.method === "GET" && url.searchParams.has("edit")) {
-      // باز کردن کالای ذخیره‌شده برای دیدن یا ویرایش؛ حساب با نرخ امروز.
-      const product = studio.getProduct(Number(url.searchParams.get("edit")));
-      if (!product) return notFound(res);
-      state.values = valuesOf(product);
-      Object.assign(state, priceForm(state.values));
-    } else if (req.method === "GET" && (url.searchParams.has("link") || url.searchParams.has("source"))) {
-      // افزونه‌ی Chrome استودیو را با مقدارهای خوانده‌شده از صفحه‌ی Trendyol باز می‌کند.
-      state.values = readPriceForm(url.search.slice(1));
-      // «note» آدرس پیام افزونه است، نه یادداشت کالا؛ نباید با کالا ذخیره شود.
-      state.values.note = "";
-      if (!state.values.bestSizes && state.values.facts) state.values.bestSizes = bestSizes(parseProductFacts(state.values.facts));
-      const note = url.searchParams.get("note");
-      if (note) state.note = note;
-      // فقط قیمتی که افزونه از خود صفحه خوانده ثبت می‌شود، نه عددی که کاربر تایپ کرده.
-      if (state.values.link && state.values.sourcePrice) {
-        priceHistory = studio.priceHistory(state.values.link);
-        studio.notePrice(state.values.link, state.values.sourcePrice);
-      }
-      // اگر همین کالا قبلاً ذخیره شده، عکس‌ها و نشانه‌هایش تازه می‌شوند (برای استوری از «کالاها»).
-      if (state.values.link) {
-        studio.refreshExtra(state.values.link, { brand: state.values.brand, images: state.values.images, facts: state.values.facts });
-      }
-      // بدون دسته‌ی حدس‌زده، حساب نمی‌شود تا قیمت اشتباهِ مطمئن‌نما نشان داده نشود.
-      if (state.values.sourcePrice && state.values.categoryId) {
-        Object.assign(state, priceForm(state.values));
-      } else if (!state.values.categoryId) {
-        state.values.categoryId = "";
-      }
-    } else if (req.method !== "GET") {
+    let state: PageState | undefined;
+    if (req.method === "POST") state = workbench.open({ kind: "form", draft: readDraft(await readBody(req)) });
+    else if (req.method !== "GET") {
       res.writeHead(405).end();
       return;
-    }
-
-    if (state.values.similar) state.similar = studio.compareSimilar(parseSimilarCards(state.values.similar));
-    // افزونه روی صفحه‌ی جست‌وجو یا حراج (نه صفحه‌ی کالا) فقط کارت‌ها را می‌فرستد.
-    if (state.values.source) state.listing = listingPreset(state.values.source, lastFind);
-    // نظر استودیو درباره‌ی کالا: فروشنده، تقاضا، سایز و برند مشابه ارزان‌تر.
-    if (state.values.facts || state.similar?.length || priceHistory?.length) {
-      const route = state.routes?.find((r) => r.sale) ?? state.routes?.[0];
-      const insights = productInsights(parseProductFacts(state.values.facts || "{}"), {
-        brand: state.values.brand,
-        categoryId: state.values.categoryId,
-        salePrice: route?.sale?.salePrice ?? null,
-        similar: state.similar,
-        ...(priceHistory ? { priceHistory } : {}),
-        ...liraValue("sourcePrice", state.values.sourcePrice),
-        ...liraValue("originalPrice", state.values.originalPrice),
-      });
-      if (insights.length) state.insights = insights;
-    }
+    } else if (url.searchParams.has("edit")) state = workbench.open({ kind: "edit", productId: Number(url.searchParams.get("edit")) });
+    else if (url.searchParams.has("link") || url.searchParams.has("source")) state = workbench.open({ kind: "extension", params: url.searchParams });
+    else state = workbench.open({ kind: "blank" });
+    if (!state) return notFound(res);
     sendPage(res, state);
   } catch (e) {
     console.error(e);
@@ -457,47 +383,12 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
   console.log(`استودیو روشن شد: http://localhost:${PORT}`);
 });
 
-function readPriceForm(body: string): FormValues {
-  const form = new URLSearchParams(body);
-  return {
-    link: form.get("link") ?? "",
-    sourcePrice: form.get("sourcePrice") ?? "",
-    categoryId: form.get("categoryId") ?? "",
-    weightKg: form.get("weightKg") ?? "",
-    volumeMl: form.get("volumeMl") ?? "",
-    marginPercent: form.get("marginPercent") ?? "",
-    marginFixedToman: form.get("marginFixedToman") ?? "",
-    discounted: form.get("discounted") === "on",
-    flash: form.get("flash") === "1",
-    originalPrice: form.get("originalPrice") ?? "",
-    title: form.get("title") ?? "",
-    note: form.get("note") ?? "",
-    productId: form.get("productId") ?? "",
-    similar: form.get("similar") ?? "",
-    source: form.get("source") ?? "",
-    facts: form.get("facts") ?? "",
-    brand: form.get("brand") ?? "",
-    bestSizes: form.get("bestSizes") ?? "",
-    images: form.get("images") ?? form.get("image") ?? "",
-  };
-}
-
 /** پله‌های سود فرم تنظیمات؛ اگر فرم پله ندارد، پله‌ها عوض نمی‌شوند. */
 function readTiers(form: URLSearchParams): Pick<SettingsInput, "marginTiers"> {
   const upTo = form.getAll("tierUpTo");
   const percent = form.getAll("tierPercent");
   if (percent.length === 0) return {};
   return { marginTiers: percent.map((p, i) => ({ upToToman: upTo[i] ?? "", percent: p })) };
-}
-
-/** فرم قیمت‌گذاری را حساب می‌کند؛ خطای ورودی کاربر به پیام تبدیل می‌شود. */
-function priceForm(values: FormValues): Pick<PageState, "routes" | "error"> {
-  try {
-    return { routes: studio.priceProduct(values).routes };
-  } catch (e) {
-    if (!(e instanceof UserError)) throw e;
-    return { error: e.message };
-  }
 }
 
 function backupState(): PageState["backup"] {
@@ -508,83 +399,6 @@ function backupState(): PageState["backup"] {
     stale: !last || Date.now() - last.getTime() > 2 * 24 * 60 * 60 * 1000,
     ...(backupError ? { error: backupError } : {}),
     ...(restoredFrom ? { restoredFrom: restoredFrom.toISOString() } : {}),
-  };
-}
-
-function baseState(): PageState {
-  return {
-    backup: backupState(),
-    categories: studio.listCategories(),
-    settings: studio.getSettings(),
-    rates: studio
-      .routeRateStatus()
-      .map((s) => ({ ...s, history: studio.routeRateHistory(s.routeId) })),
-    ...(marketError ? { marketError } : {}),
-    values: { ...emptyValues },
-  };
-}
-
-/** فقط فیلدهای قیمت‌گذاری، بدون فیلدهای خالی؛ همان چیزی که با کالا ذخیره می‌شود. */
-/** فرم قیمت‌گذاری از روی کالای ذخیره‌شده (برای ویرایش و ساخت استوری). */
-function valuesOf(product: NonNullable<ReturnType<typeof studio.getProduct>>): FormValues {
-  return {
-    ...emptyValues,
-    ...Object.fromEntries(Object.entries(product.input).map(([k, v]) => [k, v])),
-    link: product.link,
-    title: product.title,
-    note: product.note,
-    bestSizes: product.bestSizes,
-    brand: product.extra.brand ?? "",
-    images: product.extra.images ?? "",
-    facts: product.extra.facts ?? "",
-    productId: String(product.id),
-  };
-}
-
-/** صفحه‌ی ساخت استوری برای یک کالا؛ بدون قیمت فروش، به قیمت‌گذاری با پیام برمی‌گردد. */
-function storyState(values: FormValues): PageState {
-  const priced = priceForm(values);
-  const route = priced.routes?.find((r) => r.sale);
-  if (!route?.sale) {
-    return { ...baseState(), values, ...priced, error: priced.error ?? "برای استوری اول قیمت فروش لازم است (کرایه‌ی این کالا استعلامی است)." };
-  }
-  const facts = parseProductFacts(values.facts || "{}");
-  // خط خورده فقط برای تخفیف واقعی: نظر استودیو «واقعی» است، یا سابقه ندارد و خودت تیک «تخفیف خورده» زده‌ای.
-  const discount = productInsights(facts, {
-    priceHistory: values.link ? studio.priceHistory(values.link) : [],
-    ...liraValue("sourcePrice", values.sourcePrice),
-    ...liraValue("originalPrice", values.originalPrice),
-  }).find((x) => x.topic === "discount");
-  const real = !!route.beforeDiscount && !!discount && (discount.tone === "good" || (discount.tone === "info" && values.discounted));
-  const story = buildStory({
-    brand: values.brand,
-    title: values.title,
-    categoryName: studio.listCategories().find((c) => c.id === values.categoryId)?.name,
-    salePrice: route.sale.salePrice,
-    ...(real ? { before: route.beforeDiscount! } : {}),
-    facts,
-    images: values.images.split(/\s+/).filter(Boolean),
-    shop: studio.getShop(),
-  });
-  return { ...baseState(), page: "story", story };
-}
-
-function toProductInput(v: FormValues) {
-  const input: PriceInput = { sourcePrice: v.sourcePrice, categoryId: v.categoryId };
-  if (v.weightKg) input.weightKg = v.weightKg;
-  if (v.volumeMl) input.volumeMl = v.volumeMl;
-  if (v.marginPercent) input.marginPercent = v.marginPercent;
-  if (v.marginFixedToman) input.marginFixedToman = v.marginFixedToman;
-  if (v.discounted) input.discounted = true;
-  if (v.flash) input.flash = true;
-  if (v.originalPrice) input.originalPrice = v.originalPrice;
-  return {
-    input,
-    title: v.title,
-    link: v.link,
-    note: v.note,
-    bestSizes: v.bestSizes,
-    extra: { brand: v.brand, images: v.images, facts: v.facts },
   };
 }
 
@@ -672,12 +486,6 @@ function productsCsv(products: ReturnType<typeof studio.listProducts>): string {
     }),
   );
   return "\uFEFF" + [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
-}
-
-/** قیمت لیر فرم به عدد؛ اگر خالی یا خراب است، هیچ. */
-function liraValue<K extends string>(key: K, raw: string | undefined): Partial<Record<K, number>> {
-  const n = Number((raw ?? "").trim());
-  return Number.isFinite(n) && n > 0 ? ({ [key]: n } as Record<K, number>) : {};
 }
 
 /** بدنه‌ی خام درخواست (عکس)، تا ۶ مگابایت. */
