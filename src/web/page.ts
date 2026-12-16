@@ -398,6 +398,8 @@ summary { cursor: pointer; font-weight: 600; }
 .iran-shop { color: var(--muted); font-size: .8rem; }
 .iran-shop em { font-style: normal; color: var(--accent); font-weight: 700; }
 .iran-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iran-rest { margin-top: 10px; }
+.iran-rest summary { cursor: pointer; color: var(--muted); font-size: .88rem; padding: 6px 0; }
 .iran-pick input { width: 18px; height: 18px; }
 .similar-market { color: var(--muted); font-size: .8rem; }
 .similar .muted { color: var(--muted); font-size: .9rem; }
@@ -694,8 +696,9 @@ function renderIranSearch(state: PageState): string {
   const q = v.title || v.brand ? iranQuery({ brand: v.brand, title: v.title, categoryName }) : "";
   return `<section class="card iran" aria-labelledby="iran-h">
 <h2 id="iran-h">همین کالا در فروشگاه‌های ایران</h2>
-<p class="muted">از ترب (صدها فروشگاه، با دیجی‌کالا). با برند و کد مدل بهتر پیدا می‌شود. کالاهای همین مدل تیک دارند؛ بقیه را خودت تیک بزن یا بردار.</p>
+<p class="muted">از ترب (صدها فروشگاه، با دیجی‌کالا). فقط کالاهای همین برند حساب می‌شوند؛ کالای ایرانی و بی‌برند جدا و بی‌تیک است. تیک هر کدام را خودت می‌توانی عوض کنی.</p>
 <form class="iran-form" method="get" action="/iran" target="_blank">
+  <input type="hidden" name="brand" value="${escapeHtml(v.brand)}">
   <input name="q" required maxlength="120" value="${escapeHtml(q)}" placeholder="برند و مدل، مثلاً U.S. Polo Assn. BELO 5PR" aria-label="چه چیزی جست‌وجو شود">
   <button type="submit">جست‌وجو در ترب</button>
 </form>
@@ -704,23 +707,35 @@ function renderIranSearch(state: PageState): string {
 </section>`;
 }
 
-/** فهرست نتیجه‌های ترب (بدون JavaScript هم در برگه‌ی تازه دیده می‌شود). */
+/**
+ * فهرست نتیجه‌های ترب (بدون JavaScript هم در برگه‌ی تازه دیده می‌شود).
+ * کالاهای همین برند بالا؛ بقیه (برند دیگر یا ایرانی بی‌برند) در جعبه‌ی بسته، بی‌تیک.
+ * تیک پیش‌فرض: همین مدل؛ اگر همین مدل نیست، کالاهای همین برند و همین نوع (مثلاً سویشرت).
+ */
 export function renderIranOffers(offers: IranOffer[], error?: string): string {
   if (error) return `<p class="error" role="alert">${escapeHtml(error)}</p>`;
   if (!offers.length) return `<p class="muted">چیزی پیدا نشد. کلمه‌ها را کم‌تر یا ساده‌تر کن، مثلاً فقط برند و کد مدل.</p>`;
-  return `<ul class="iran-list">${offers
-    .map(
-      (o) => `<li>
-  <label class="iran-pick"><input type="checkbox" data-price="${o.price}"${o.sameModel ? " checked" : ""}> <span class="sr-only">همین کالاست</span></label>
+  const anyModel = offers.some((o) => o.sameModel);
+  const item = (o: IranOffer, checked: boolean) => `<li>
+  <label class="iran-pick"><input type="checkbox" data-price="${o.price}"${checked ? " checked" : ""}> <span class="sr-only">همین کالاست</span></label>
   ${o.image ? `<img src="${escapeHtml(o.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="iran-noimg"></span>`}
   <div class="iran-main">
     <a href="${escapeHtml(o.link)}" target="_blank" rel="noopener noreferrer" dir="auto">${escapeHtml(o.name)}</a>
     <span class="iran-shop">${escapeHtml(o.shop)}${o.sameModel ? ` <em>همین مدل</em>` : ""}</span>
   </div>
   <b class="iran-price">${tomanFormat.format(o.price)}</b>
-</li>`,
-    )
-    .join("")}</ul>`;
+</li>`;
+  const mine = offers
+    .filter((o) => o.sameBrand || o.sameModel)
+    .sort((a, b) => Number(b.sameModel) - Number(a.sameModel) || Number(b.sameKind) - Number(a.sameKind));
+  const rest = offers.filter((o) => !o.sameBrand && !o.sameModel);
+  const top = mine.length
+    ? `<ul class="iran-list">${mine.map((o) => item(o, anyModel ? o.sameModel : o.sameKind)).join("")}</ul>`
+    : `<p class="muted">از همین برند چیزی پیدا نشد. اسم برند را فارسی یا لاتین امتحان کن، یا کد مدل را بنویس.</p>`;
+  const others = rest.length
+    ? `<details class="iran-rest"><summary>${tomanFormat.format(rest.length)} کالای دیگر (برند دیگر یا بی‌برند)</summary><ul class="iran-list">${rest.map((o) => item(o, false)).join("")}</ul></details>`
+    : "";
+  return top + others;
 }
 
 const iranScript = `
@@ -731,6 +746,7 @@ const iranScript = `
   const summary = document.getElementById("iran-summary");
   const fa = new Intl.NumberFormat("fa-IR");
   const money = (n) => fa.format(n) + " تومان";
+  const gain = (p) => p < 0 ? '<b class="up">ضرر ' + money(-p) + '</b>' : 'سودت <b>' + money(p) + '</b>';
   function mine() {
     const r = document.querySelector("#results .route[data-landed]:not([data-landed=''])");
     return r ? { landed: Number(r.dataset.landed), sale: Number(r.dataset.sale) } : null;
@@ -738,14 +754,14 @@ const iranScript = `
   function update() {
     const prices = [...list.querySelectorAll("input[data-price]:checked")].map((c) => Number(c.dataset.price)).sort((a, b) => a - b);
     if (!list.querySelector("input[data-price]")) { summary.innerHTML = ""; return; }
-    if (!prices.length) { summary.innerHTML = '<p class="muted">همین مدل پیدا نشد؛ کالاهایی را که همین‌اند تیک بزن.</p>'; return; }
+    if (!prices.length) { summary.innerHTML = '<p class="muted">همین مدل یا همین نوع کالا از این برند پیدا نشد. از فهرست پایین، کالاهایی را که شبیه‌اند تیک بزن.</p>'; return; }
     const low = prices[0], mid = prices.length % 2 ? prices[prices.length >> 1] : Math.round((prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2);
     const m = mine();
     let you = "";
     if (m) {
       const d = low - m.sale;
       you = '<p>قیمت فروش تو <b>' + money(m.sale) + '</b>؛ ' + (d > 0 ? fa.format(d) + ' تومان ارزان‌تر از ارزان‌ترین.' : d < 0 ? '<b class="up">' + fa.format(-d) + ' تومان گران‌تر از ارزان‌ترین.</b>' : 'هم‌قیمت ارزان‌ترین.') + '</p>' +
-        '<p>اگر به قیمت ارزان‌ترین بفروشی، سودت <b>' + money(low - m.landed) + '</b>' + (mid !== low ? '؛ به قیمت وسط، <b>' + money(mid - m.landed) + '</b>' : '') + '.</p>';
+        '<p>اگر به قیمت ارزان‌ترین بفروشی، ' + gain(low - m.landed) + (mid !== low ? '؛ به قیمت وسط، ' + gain(mid - m.landed) : '') + '.</p>';
     } else {
       you = '<p class="muted">اول قیمت کالا را حساب کن تا سودت با این قیمت‌ها را بگویم.</p>';
     }
@@ -760,7 +776,7 @@ const iranScript = `
     list.innerHTML = "";
     let html;
     try {
-      const res = await fetch("/iran?part=1&q=" + encodeURIComponent(q));
+      const res = await fetch("/iran?part=1&q=" + encodeURIComponent(q) + "&brand=" + encodeURIComponent(form.brand ? form.brand.value : ""));
       html = await res.text();
     } catch { html = '<p class="error">به استودیو وصل نشد.</p>'; }
     if (n !== seq) return;

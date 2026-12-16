@@ -9,7 +9,7 @@ import { bestSizes, parseProductFacts, productInsights } from "../core/insights.
 import { buildStory } from "../core/story.ts";
 import { createImageStore } from "../core/images.ts";
 import { fetchMarketRate } from "../core/market-rate.ts";
-import { searchTorob, type IranOffer } from "../core/iran-market.ts";
+import { brandMatcher, searchTorob, type IranOffer } from "../core/iran-market.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -61,11 +61,12 @@ const auth = createAuth(dbPath);
 
 // جست‌وجوهای ترب تا نیم ساعت نگه داشته می‌شوند تا هر بار باز کردن زبانه درخواست تازه نفرستد.
 const iranCache = new Map<string, { at: number; offers: IranOffer[] }>();
-async function iranOffers(q: string): Promise<IranOffer[]> {
-  const hit = iranCache.get(q);
+async function iranOffers(q: string, brand: string): Promise<IranOffer[]> {
+  const key = `${q}\n${brand}`;
+  const hit = iranCache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.offers;
-  const offers = await searchTorob(q);
-  iranCache.set(q, { at: Date.now(), offers });
+  const offers = await searchTorob(q, brand);
+  iranCache.set(key, { at: Date.now(), offers });
   if (iranCache.size > 100) iranCache.delete(iranCache.keys().next().value!);
   return offers;
 }
@@ -352,7 +353,9 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       if (!q) html = renderIranOffers([], "چیزی برای جست‌وجو ننوشتی.");
       else {
         try {
-          html = renderIranOffers(await iranOffers(q));
+          // برند کالا فقط وقتی به کار می‌رود که هنوز در متن جست‌وجو هست (کاربر ممکن است برند دیگری نوشته باشد).
+          const b = (url.searchParams.get("brand") ?? "").trim().slice(0, 60);
+          html = renderIranOffers(await iranOffers(q, b && brandMatcher(b)(q) ? b : ""));
         } catch (e) {
           html = renderIranOffers([], `جست‌وجو در ترب نشد: ${e instanceof Error ? e.message : String(e)}`);
         }

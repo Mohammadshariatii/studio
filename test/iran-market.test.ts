@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { iranQuery, parseTorob, summarize } from "../src/core/iran-market.ts";
+import { brandMatcher, iranQuery, parseTorob, summarize } from "../src/core/iran-market.ts";
 
 describe("جست‌وجوی همین کالا در ترب", () => {
   it("برند و کد مدل (کلمه‌ی حروف بزرگ یا عدددار) از اسم Trendyol", () => {
@@ -8,10 +8,15 @@ describe("جست‌وجوی همین کالا در ترب", () => {
     );
   });
 
-  it("اسم بی‌کد مدل: برند و اسم دسته", () => {
-    expect(iranQuery({ brand: "Pierre Cardin", title: "Siyah Slim Fit Basic Sweatshirt", categoryName: "سویشرت" })).toBe(
+  it("اسم بی‌کد مدل: برند و نوع کالا به فارسی، از اسم Trendyol", () => {
+    expect(iranQuery({ brand: "Pierre Cardin", title: "Siyah Slim Fit Basic Sweatshirt", categoryName: "بافت و ژاکت" })).toBe(
       "Pierre Cardin سویشرت",
     );
+    expect(iranQuery({ brand: "Tommy Hilfiger", title: "Erkek Lacivert Kaban", categoryName: "کاپشن" })).toBe("Tommy Hilfiger پالتو");
+  });
+
+  it("نوع کالا در اسم نیست: کلمه‌ی اول اسم دسته", () => {
+    expect(iranQuery({ brand: "Xyzbrand", title: "Siyah Model", categoryName: "بافت و ژاکت" })).toBe("Xyzbrand بافت");
   });
 
   it("برند تکراری در اسم دوباره نمی‌آید", () => {
@@ -44,12 +49,60 @@ describe("خواندن نتیجه‌ی ترب", () => {
     expect(offers.map((o) => o.sameModel)).toEqual([true, true, false]);
   });
 
+  it("برند هر کالا: «یو اس پولو» و «U.S. Polo» هر دو همین برندند", () => {
+    expect(offers.map((o) => o.sameBrand)).toEqual([true, true, true]);
+  });
+
   it("پیوند کامل ترب و فروشگاه", () => {
     expect(offers[0]).toMatchObject({ link: "https://torob.com/p/b/x/", shop: "ایران هفت هشت", image: "https://img/b.jpg" });
   });
 
   it("جواب خراب: فهرست خالی", () => {
     expect(parseTorob({ nope: 1 }, "x")).toEqual([]);
+  });
+});
+
+describe("همین برند", () => {
+  it("برند لاتین با نقطه و فاصله‌ی متفاوت", () => {
+    const m = brandMatcher("U.S. Polo Assn.");
+    expect(m("کفش US POLO مردانه")).toBe(true);
+    expect(m("U.S.Polo Assn. کیف")).toBe(true);
+    expect(m("پولوشرت ساده مردانه")).toBe(false);
+  });
+
+  it("اسم فارسی برند، با یا بی‌فاصله", () => {
+    expect(brandMatcher("U.S. Polo Assn.")("کفش یو اس پولو قهوه ای")).toBe(true);
+    expect(brandMatcher("Pierre Cardin")("ست پیژامه پیرکاردین مشکی")).toBe(true);
+    expect(brandMatcher("Pierre Cardin")("سویشرت دورس کلاه‌دار")).toBe(false);
+  });
+
+  it("برند یک‌کلمه‌ای فقط کلمه‌ی کامل", () => {
+    const m = brandMatcher("Kip");
+    expect(m("پیراهن Kip مردانه")).toBe(true);
+    expect(m("Skipper shirt")).toBe(false);
+  });
+
+  it("همان نوع کالا: کلمه‌ی فارسی جست‌وجو در اسمش هست", () => {
+    const offers = parseTorob(
+      { results: [
+        { price: 3_000_000, name1: "سویشرت مردانه پیرکاردین", web_client_absolute_url: "/p/1/" },
+        { price: 36_000_000, name1: "ساعت مچی پیرکاردین", web_client_absolute_url: "/p/2/" },
+      ] },
+      "Pierre Cardin سویشرت",
+      "Pierre Cardin",
+    );
+    expect(offers.map((o) => [o.sameBrand, o.sameKind])).toEqual([[true, true], [true, false]]);
+  });
+
+  it("برند از روی متن جست‌وجو هم پیدا می‌شود", () => {
+    const offers = parseTorob(
+      { results: [
+        { price: 3_000_000, name1: "سویشرت پیر کاردین مشکی", shop_text: "در الف", web_client_absolute_url: "/p/1/" },
+        { price: 900_000, name1: "سویشرت دورس سه نخ", shop_text: "در ب", web_client_absolute_url: "/p/2/" },
+      ] },
+      "پیر کاردین سویشرت",
+    );
+    expect(offers.map((o) => o.sameBrand)).toEqual([true, false]);
   });
 });
 
