@@ -24,7 +24,8 @@ import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKI
 // نسخه‌ی نمایشی (STUDIO_DEMO=on): روی اینترنت، برای کسی که فقط می‌خواهد استودیو را امتحان کند.
 // هر بار با داده‌ی نمونه‌ی پوشه‌ی demo/ از نو شروع می‌شود؛ رمز، پشتیبان و دسترسی گوشی ندارد.
 // داده‌ی واقعی کاربر هیچ‌وقت در این حالت خوانده نمی‌شود.
-const demo = process.env.STUDIO_DEMO === "on";
+// «npm run demo» همین را با --demo روشن می‌کند (روی ویندوز هم، بی‌نیاز به متغیر محیطی).
+const demo = process.env.STUDIO_DEMO === "on" || process.argv.includes("--demo");
 /** آدرس عمومی نسخه‌ی نمایشی (Render خودش RENDER_EXTERNAL_HOSTNAME را می‌گذارد). */
 const publicHost = demo ? (process.env.STUDIO_PUBLIC_HOST ?? process.env.RENDER_EXTERNAL_HOSTNAME) : undefined;
 
