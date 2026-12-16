@@ -22,7 +22,7 @@ export type WorkbenchEntry =
 export interface WorkbenchDeps {
   studio: Studio;
   /** وضعیت‌هایی که فقط سرور می‌داند: پشتیبان و خطای نرخ بازار. */
-  status: () => Pick<PageState, "backup" | "marketError">;
+  status: () => Pick<PageState, "backup" | "marketError" | "demo">;
   /** آخرین فرم «پیدا کردن حراج»، برای فیلتر اول فهرستی که افزونه می‌آورد. */
   lastFind: () => SaleFind | undefined;
 }

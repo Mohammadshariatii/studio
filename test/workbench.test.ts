@@ -3,6 +3,7 @@ import { createStudio } from "../src/core/studio.ts";
 import { createMemoryStore } from "../src/core/memory-store.ts";
 import { draftOf, emptyDraft, readDraft } from "../src/web/draft.ts";
 import { createWorkbench } from "../src/web/workbench.ts";
+import { renderPage } from "../src/web/page.ts";
 
 const LINK = "https://www.trendyol.com/us-polo-assn/belo-p-123";
 
@@ -208,5 +209,23 @@ describe("مشتری‌ها و پیام مشتری", () => {
     expect(only.list).toHaveLength(2);
     expect(only.customer).toEqual({ key: sara.key, name: "سارا" });
     expect(wb.orders().orders!.names).toEqual(expect.arrayContaining(["سارا", "مریم"]));
+  });
+});
+
+describe("نسخه‌ی نمایشی", () => {
+  it("بالای هر صفحه می‌گوید داده‌ها نمونه‌اند؛ تنظیمات بخش پشتیبان و دسترسی گوشی ندارد", () => {
+    const studio = createStudio({ store: createMemoryStore(), clock: () => new Date("2026-12-05T10:00:00+03:30") });
+    const wb = createWorkbench({ studio, status: () => ({ demo: true }), lastFind: () => undefined });
+    const main = renderPage(wb.open({ kind: "blank" })!);
+    expect(main).toContain("نسخه‌ی نمایشی");
+    const settings = renderPage({ ...wb.base(), page: "settings", phone: { passwordSet: false } });
+    expect(settings).toContain("نسخه‌ی نمایشی");
+    expect(settings).not.toContain("دسترسی از گوشی");
+    expect(settings).not.toContain("پشتیبان");
+  });
+
+  it("نسخه‌ی معمولی این نوشته را ندارد", () => {
+    const { wb } = bench();
+    expect(renderPage(wb.open({ kind: "blank" })!)).not.toContain("نسخه‌ی نمایشی");
   });
 });

@@ -1,0 +1,13 @@
+# نسخه‌ی نمایشی استودیو روی Render (رایگان). فقط داده‌ی نمونه‌ی پوشه‌ی demo/ را دارد.
+services:
+  - type: web
+    name: studio-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    envVars:
+      - key: STUDIO_DEMO
+        value: "on"
+      - key: NODE_VERSION
+        value: "22.16.0"

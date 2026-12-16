@@ -113,6 +113,16 @@ describe("فقط صفحه‌های خود استودیو می‌توانند ب�
     expect(isAllowedRequest({ ...post, secFetchSite: "cross-site" })).toBe(false);
   });
 
+  it("نسخه‌ی نمایشی روی اینترنت: فقط آدرس عمومی خودش هم پذیرفته می‌شود", () => {
+    const pub = { publicHost: "studio-demo.onrender.com" };
+    expect(isAllowedRequest({ method: "GET", host: "studio-demo.onrender.com" }, pub)).toBe(true);
+    expect(isAllowedRequest({ method: "GET", host: "evil.example" }, pub)).toBe(false);
+    expect(isAllowedRequest({ method: "GET", host: "studio-demo.onrender.com" })).toBe(false);
+    const post = { method: "POST", host: "studio-demo.onrender.com" };
+    expect(isAllowedRequest({ ...post, origin: "https://studio-demo.onrender.com" }, pub)).toBe(true);
+    expect(isAllowedRequest({ ...post, origin: "https://evil.example" }, pub)).toBe(false);
+  });
+
   it("بعد از ۲۰ رمز غلط در یک ساعت، از هر دستگاهی تا یک ساعت ورود بسته است", () => {
     const auth = createAuth(":memory:");
     auth.setPassword("رمز-درست");

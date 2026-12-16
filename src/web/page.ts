@@ -85,6 +85,8 @@ export interface PageState {
   rateError?: string;
   /** آخرین تلاش برای گرفتن نرخ بازار (tgju) نشد. */
   marketError?: string;
+  /** نسخه‌ی نمایشی روی اینترنت، با داده‌ی نمونه (بی‌پشتیبان و بی‌دسترسی گوشی). */
+  demo?: boolean;
   values: FormValues;
   /** پیام افزونه، مثلاً اینکه از صفحه چه خوانده شد یا چه خوانده نشد. */
   note?: string;
@@ -162,7 +164,7 @@ export function renderPage(state: PageState): string {
     `<a href="${href}"${page === key ? ` aria-current="page"` : ""}>${svgIcon(icon)}<span>${label}</span></a>`;
   const body =
     page === "settings"
-      ? renderShop(state.shop) + renderSettings(state) + renderBackup(state.backup) + renderPhoneAccess(state.phone)
+      ? renderShop(state.shop) + renderSettings(state) + (state.demo ? "" : renderBackup(state.backup) + renderPhoneAccess(state.phone))
       : page === "story"
         ? state.story
           ? renderStory(state.story)
@@ -198,6 +200,7 @@ ${page === "login" ? "" : `<aside class="rail">
 </aside>`}
 <main>
 <header class="page-head">${page === "login" ? brandMark : ""}<h1>${title}</h1></header>
+${state.demo ? `<p class="card demo-strip">نسخه‌ی نمایشی: همه‌ی داده‌ها نمونه‌اند و هر بار که استودیو دوباره روشن شود به حالت اول برمی‌گردند. افزونه‌ی Chrome اینجا نیست؛ قیمت لیر کالا را دستی بنویسید.</p>` : ""}
 ${body}
 </main>
 </div>
@@ -562,6 +565,7 @@ summary { cursor: pointer; font-weight: 600; }
 .file-button { display: flex; align-items: center; justify-content: center; margin: 0; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--accent); color: var(--accent); font-weight: 700; cursor: pointer; }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.demo-strip { border-inline-start: 4px solid var(--saffron); font-size: .9rem; }
 #story-status { margin: 6px 0 0; font-size: .88rem; }
 .copy-box { margin-top: 12px; }
 .caption-variants { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px; margin: 8px 0 6px; border-radius: 12px; background: var(--canvas); }

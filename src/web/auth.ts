@@ -141,11 +141,12 @@ export function isAllowedRequest(r: {
   origin?: string;
   referer?: string;
   secFetchSite?: string;
-}): boolean {
+}, opts: { publicHost?: string } = {}): boolean {
   const host = (r.host ?? "").toLowerCase();
   if (!host) return false;
   const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.replace(/:\d+$/, "");
-  if (!isOwnHostname(hostname)) return false;
+  // publicHost فقط در نسخه‌ی نمایشی روی اینترنت داده می‌شود (آدرس عمومی خود همان نسخه).
+  if (!isOwnHostname(hostname) && hostname !== opts.publicHost?.toLowerCase()) return false;
   if (r.method === "GET" || r.method === "HEAD") return true;
   if (r.secFetchSite === "cross-site") return false;
   if (r.origin !== undefined) return hostOf(r.origin) === host;

@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createBackups, restoreIfMissing } from "../core/backup.ts";
 import { saleSearchUrl, type SaleFind } from "../core/similar.ts";
@@ -17,25 +18,37 @@ import QRCode from "qrcode";
 import { renderIranOffers, renderPage, renderResults, type PageState, type PhoneAccessView } from "./page.ts";
 import { readDraft } from "./draft.ts";
 import { createWorkbench } from "./workbench.ts";
+import { seedDemo } from "./demo.ts";
 import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
+
+// نسخه‌ی نمایشی (STUDIO_DEMO=on): روی اینترنت، برای کسی که فقط می‌خواهد استودیو را امتحان کند.
+// هر بار با داده‌ی نمونه‌ی پوشه‌ی demo/ از نو شروع می‌شود؛ رمز، پشتیبان و دسترسی گوشی ندارد.
+// داده‌ی واقعی کاربر هیچ‌وقت در این حالت خوانده نمی‌شود.
+const demo = process.env.STUDIO_DEMO === "on";
+/** آدرس عمومی نسخه‌ی نمایشی (Render خودش RENDER_EXTERNAL_HOSTNAME را می‌گذارد). */
+const publicHost = demo ? (process.env.STUDIO_PUBLIC_HOST ?? process.env.RENDER_EXTERNAL_HOSTNAME) : undefined;
 
 // پایگاه داده‌ی اصلی بیرون از iCloud است (همگام‌سازی فایلِ در حال نوشتن خرابش می‌کند)؛
 // فقط پشتیبان‌ها به iCloud Drive می‌روند.
-const dataDir = process.env.STUDIO_DATA_DIR ?? join(homedir(), "Library/Application Support/studio");
+const dataDir = demo
+  ? join(tmpdir(), "studio-demo")
+  : (process.env.STUDIO_DATA_DIR ?? join(homedir(), "Library/Application Support/studio"));
+if (demo) seedDemo({ from: fileURLToPath(new URL("../../demo", import.meta.url)), to: dataDir, now: new Date() });
 mkdirSync(dataDir, { recursive: true });
 const dbPath = join(dataDir, "studio.sqlite");
 const images = createImageStore(join(dataDir, "images"));
 /** آخرین فرم «پیدا کردن حراج» (برای فیلتر اول فهرستی که افزونه می‌آورد). */
 let lastFind: SaleFind | undefined;
 const iCloudDir = join(homedir(), "Library/Mobile Documents/com~apple~CloudDocs");
-const backupDir =
-  process.env.STUDIO_BACKUP_DIR ?? (existsSync(iCloudDir) ? join(iCloudDir, "Studio Backups") : join(dataDir, "backups"));
+const backupDir = demo
+  ? join(dataDir, "backups")
+  : (process.env.STUDIO_BACKUP_DIR ?? (existsSync(iCloudDir) ? join(iCloudDir, "Studio Backups") : join(dataDir, "backups")));
 
-const restoredFrom = restoreIfMissing(dbPath, backupDir);
+const restoredFrom = demo ? undefined : restoreIfMissing(dbPath, backupDir);
 const backups = createBackups({ dbPath, backupDir, clock: () => new Date() });
 let backupError: string | undefined;
 async function backupIfDue(force = false) {
-  if (!existsSync(dbPath) || (!force && !backups.isDue())) return;
+  if (demo || !existsSync(dbPath) || (!force && !backups.isDue())) return;
   try {
     await backups.backupNow();
     backupError = undefined;
@@ -60,7 +73,7 @@ const studio = createStudio({
 const auth = createAuth(dbPath);
 const workbench = createWorkbench({
   studio,
-  status: () => ({ backup: backupState(), ...(marketError ? { marketError } : {}) }),
+  status: () => ({ ...(demo ? { demo } : { backup: backupState() }), ...(marketError ? { marketError } : {}) }),
   lastFind: () => lastFind,
 });
 const baseState = workbench.base;
@@ -105,7 +118,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
     const addr = req.socket.remoteAddress;
-    if (!isLocalNetwork(addr)) {
+    if (!demo && !isLocalNetwork(addr)) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("فقط از شبکه‌ی خانه");
       return;
     }
@@ -127,7 +140,7 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
         origin: header("origin"),
         referer: header("referer"),
         secFetchSite: header("sec-fetch-site"),
-      })
+      }, { publicHost })
     ) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("درخواست از یک صفحه‌ی دیگر پذیرفته نیست.");
       return;
@@ -148,7 +161,9 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       return res.end(readFileSync(join(fontsDir, file)));
     }
 
-    if (!isLoopback(addr)) {
+    // نسخه‌ی نمایشی رمز ندارد (داده‌اش نمونه است)، ولی رمز هم نمی‌شود رویش گذاشت.
+    if (demo && url.pathname === "/password") return notFound(res);
+    if (!demo && !isLoopback(addr)) {
       if (req.method === "POST" && url.pathname === "/login") {
         const form = new URLSearchParams(await readBody(req));
         const r = auth.login(form.get("password") ?? "", addr!, Date.now());
