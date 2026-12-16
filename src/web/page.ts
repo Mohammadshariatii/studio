@@ -2,7 +2,7 @@ import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
 import { iranQuery, summarize, type IranOffer } from "../core/iran-market.ts";
 import type { AppliedMargin, MarketPrice, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
-import type { SavedRoutePrice, StoredProduct } from "../core/model.ts";
+import type { Order, SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
 
 const tomanFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
@@ -59,7 +59,9 @@ export interface RateStatusView extends RouteRateStatus {
 
 export interface PageState {
   /** صفحه‌ی اصلی فقط قیمت‌گذاری است؛ تنظیمات صفحه‌ی جداست. */
-  page?: "main" | "settings" | "login" | "products" | "story";
+  page?: "main" | "settings" | "login" | "products" | "story" | "orders";
+  /** صفحه‌ی «سفارش‌ها». */
+  orders?: OrdersView;
   /** صفحه‌ی ساخت استوری. */
   story?: Story;
   /** بخش «استوری» بدون کالا: کالاهای ذخیره‌شده برای انتخاب. */
@@ -96,6 +98,34 @@ export interface PageState {
   find?: { brand: string; categoryId: string; gender: string; minOff?: number; error?: string };
 }
 
+/** فرم ثبت سفارش، همان‌طور که تایپ شده؛ قیمت تمام‌شده‌ی لحظه‌ی قیمت‌گذاری پنهان همراهش می‌آید. */
+export interface OrderForm {
+  title: string;
+  link: string;
+  categoryId: string;
+  customer: string;
+  contact: string;
+  size: string;
+  color: string;
+  quantity: string;
+  salePrice: string;
+  landedCost: number;
+  deposit: string;
+  note: string;
+}
+
+/** صفحه‌ی «سفارش‌ها». */
+export interface OrdersView {
+  list: (Order & { remaining: number })[];
+  month: { month: string; orders: number; sales: number; profit: number; deposits: number; remaining: number };
+  /** پیام آماده برای واسطه (سفارش‌های «ثبت شد»). */
+  message: { text: string; ids: number[] };
+  /** فرم سفارش تازه، وقتی از کالا یا قیمت‌گذاری آمده یا خطا داشته. */
+  form?: OrderForm;
+  error?: string;
+  notice?: string;
+}
+
 export interface PhoneAccessView {
   passwordSet: boolean;
   /** آدرس استودیو روی وای‌فای خانه؛ اگر مک به شبکه‌ای وصل نیست، نیست. */
@@ -118,7 +148,7 @@ export function renderPage(state: PageState): string {
     .join("");
 
   const page = state.page ?? "main";
-  const title = { settings: "تنظیمات", products: "کالاها", login: "ورود", story: "استوری و پست" }[page as string] ?? "قیمت‌گذاری";
+  const title = { settings: "تنظیمات", products: "کالاها", login: "ورود", story: "استوری و پست", orders: "سفارش‌ها" }[page as string] ?? "قیمت‌گذاری";
   const navItem = (href: string, key: string, icon: string, label: string) =>
     `<a href="${href}"${page === key ? ` aria-current="page"` : ""}>${svgIcon(icon)}<span>${label}</span></a>`;
   const body =
@@ -130,6 +160,8 @@ export function renderPage(state: PageState): string {
           : renderStoryPick(state)
         : page === "products"
         ? renderProducts(state)
+        : page === "orders"
+        ? renderOrders(state)
         : page === "login"
           ? renderLogin(state)
           : renderMain(state, options);
@@ -151,6 +183,7 @@ ${page === "login" ? "" : `<aside class="rail">
     ${navItem("/", "main", "tag", "قیمت‌گذاری")}
     ${navItem("/story", "story", "spark", "استوری")}
     ${navItem("/products", "products", "box", "کالاها")}
+    ${navItem("/orders", "orders", "receipt", "سفارش‌ها")}
     ${navItem("/settings", "settings", "sliders", "تنظیمات")}
   </nav>
 </aside>`}
@@ -160,6 +193,7 @@ ${body}
 </main>
 </div>
 ${page === "story" ? `<script>${storyScript}</script>` : ""}
+${page === "orders" ? `<script>${ordersScript}</script>` : ""}
 ${page === "main" ? `<script>${quickModeScript}</script><script>${similarFilterScript}</script><script>${sideTabsScript}</script><script>${iranScript}</script>` : ""}
 </body>
 </html>`;
@@ -182,6 +216,7 @@ const ICONS: Record<string, string> = {
   lipstick: "M9 21h6v-9H9zM10 12V7l4-3v8",
   glasses: "M2 14a4 4 0 1 0 8 0 4 4 0 1 0-8 0M14 14a4 4 0 1 0 8 0 4 4 0 1 0-8 0M10 14h4",
   item: "M4 4h16v16H4z",
+  receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3",
 };
 
 function svgIcon(name: string): string {
@@ -329,6 +364,7 @@ summary { cursor: pointer; font-weight: 600; }
 .save-box { margin-top: 20px; padding-top: 16px; border-top: 1.5px dashed var(--line); }
 .save-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 .save-actions button, .save-actions #save-product { margin: 0; }
+.save-actions .to-order { grid-column: 1 / -1; }
 #make-story { background: var(--saffron); color: #2a1d00; }
 #save-product { margin-top: 14px; background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
 
@@ -566,6 +602,25 @@ summary { cursor: pointer; font-weight: 600; }
 .actions a { border: 1.5px solid var(--accent); color: var(--accent); text-decoration: none; font-weight: 700; }
 .actions form { flex: 1; padding: 0; border: 0; margin: 0; background: none; }
 .actions button { width: 100%; background: none; color: var(--bad); border: 1.5px solid var(--line); }
+.order { border-inline-start: 5px solid var(--st, var(--line)); }
+.order h2 { margin: 0 0 6px; font-size: 1.05rem; unicode-bidi: plaintext; text-align: right; }
+.order h2 a { color: inherit; }
+.order .who { margin: 0 0 8px; font-weight: 700; }
+.order .who small { color: var(--muted); font-weight: 400; margin-inline-start: 8px; }
+.order-status { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding: 0; border: 0; background: none; }
+.order-status select { flex: 1; }
+.order-status button { width: auto; margin: 0; padding: 9px 14px; }
+.js .order-status button { display: none; }
+.due { color: var(--bad); }
+.order-form .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.order-form .landed { color: var(--muted); font-size: .9rem; }
+.to-order { background: transparent; color: var(--ink, var(--text)); border: 1.5px solid var(--line); }
+#to-agent textarea { width: 100%; min-height: 140px; font: inherit; padding: 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--canvas); color: var(--text); white-space: pre-wrap; }
+#to-agent .row-actions { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; }
+#to-agent button { margin: 0; min-height: 48px; }
+#to-agent .row-actions > form { display: flex; }
+#to-agent .row-actions > * { flex: 1; }
+#to-agent form { padding: 0; border: 0; margin: 0; background: none; }
 .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
 .empty .icon { width: 40px; height: 40px; color: var(--saffron); }
 
@@ -656,6 +711,7 @@ ${state.note ? `<p class="card note-card">${escapeHtml(state.note)}</p>` : ""}
     <div class="save-actions">
       <button id="save-product" type="submit" formaction="/products">${v.productId ? "ذخیره‌ی تغییرات" : "ذخیره در کالاها"}</button>
       <button id="make-story" class="to-story" type="submit" formaction="/story" formtarget="_blank">ساخت استوری</button>
+      <button id="make-order" class="to-order" type="submit" formaction="/orders/new">ثبت سفارش</button>
     </div>
   </div>
 
@@ -1250,6 +1306,7 @@ function renderProducts(state: PageState): string {
   <div class="actions">
     <a href="/?edit=${item.id}">باز کردن</a>
     <a class="to-story-link" href="/story?id=${item.id}" target="_blank">استوری</a>
+    <a href="/orders/new?product=${item.id}">ثبت سفارش</a>
     <form method="post" action="/products/delete" onsubmit="return confirm('این کالا حذف شود؟')">
       <input type="hidden" name="id" value="${item.id}">
       <button type="submit">حذف</button>
@@ -1275,6 +1332,134 @@ function renderProducts(state: PageState): string {
 <p class="ladder-note">«امروز» یعنی همین کالا با نرخ و تنظیمات امروز. اگر کف سود یا درصدها را عوض کنی، «امروز» هم عوض می‌شود.</p>
 ${cards || `<div class="card empty">${svgIcon("box")}<p>${filtered ? "کالایی با این جست‌وجو نیست." : "هنوز کالایی ذخیره نشده. در «قیمت‌گذاری»، پایین فرم «ذخیره در کالاها» را بزن."}</p></div>`}`;
 }
+
+
+const ORDER_STATUS_LABEL: Record<Order["status"], string> = {
+  new: "ثبت شد",
+  ordered: "سفارش به واسطه",
+  shipping: "در راه",
+  arrived: "رسید",
+  delivered: "تحویل شد",
+  cancelled: "لغو",
+};
+const ORDER_STATUS_HUE: Record<Order["status"], string> = {
+  new: "var(--saffron)",
+  ordered: "var(--accent)",
+  shipping: "var(--accent)",
+  arrived: "var(--accent)",
+  delivered: "var(--line)",
+  cancelled: "var(--bad)",
+};
+
+/** صفحه‌ی «سفارش‌ها»: فرم سفارش تازه، جمع ماه، پیام واسطه و فهرست. */
+function renderOrders(state: PageState): string {
+  const o = state.orders;
+  if (!o) return "";
+  const money = (n: number) => `${tomanFormat.format(n)} تومان`;
+  const m = o.month;
+  const month = `<section class="card"><h2>${escapeHtml(m.month)}</h2>
+  <div class="stats">
+    <div class="stat"><span>سفارش</span><b>${tomanFormat.format(m.orders)}</b></div>
+    <div class="stat"><span>فروش</span><b>${money(m.sales)}</b></div>
+    <div class="stat profit"><span>سود</span><b>${money(m.profit)}</b></div>
+    <div class="stat"><span>پیش‌پرداخت گرفته</span><b>${money(m.deposits)}</b></div>
+    <div class="stat"><span>مانده‌ی دریافت‌نشده</span><b${m.remaining > 0 ? ' class="due"' : ""}>${money(m.remaining)}</b></div>
+  </div>
+  <p class="ladder-note">سفارش‌های لغونشده‌ی همین ماه شمسی. سود = (قیمت فروش − قیمت تمام‌شده) × تعداد.</p>
+</section>`;
+  const agent = o.message.ids.length
+    ? `<section class="card" id="to-agent"><h2>پیام برای واسطه (${tomanFormat.format(o.message.ids.length)} سفارش تازه)</h2>
+  <textarea readonly aria-label="متن پیام">${escapeHtml(o.message.text)}</textarea>
+  <div class="row-actions">
+    <button type="button" class="copy">کپی متن</button>
+    <form method="post" action="/orders/sent" onsubmit="return confirm('این سفارش‌ها برای واسطه فرستاده شدند؟')">
+      ${o.message.ids.map((id) => `<input type="hidden" name="id" value="${id}">`).join("")}
+      <button type="submit" class="to-order">فرستادم</button>
+    </form>
+  </div>
+</section>`
+    : "";
+  const statusOptions = (cur: Order["status"]) =>
+    (Object.keys(ORDER_STATUS_LABEL) as Order["status"][])
+      .map((k) => `<option value="${k}"${k === cur ? " selected" : ""}>${ORDER_STATUS_LABEL[k]}</option>`)
+      .join("");
+  const cards = o.list
+    .map((x) => {
+      const title = x.title || "کالا";
+      const chips = [
+        x.size && `سایز ${escapeHtml(x.size)}`,
+        x.color && escapeHtml(x.color),
+        `${tomanFormat.format(x.quantity)} عدد`,
+        savedAtFormat.format(new Date(x.createdAt)),
+      ].filter(Boolean);
+      return `<section class="card order" style="--st: ${ORDER_STATUS_HUE[x.status]}">
+  <h2>${/^https?:\/\//i.test(x.link) ? `<a href="${escapeHtml(x.link)}" target="_blank" rel="noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2>
+  <p class="who">${escapeHtml(x.customer)}${x.contact ? `<small><bdi>${escapeHtml(x.contact)}</bdi></small>` : ""}</p>
+  <ul class="chips">${chips.map((c) => `<li>${c}</li>`).join("")}</ul>
+  <div class="row"><span>قیمت فروش</span><b>${money(x.salePrice * x.quantity)}</b></div>
+  <div class="row"><span>پیش‌پرداخت</span><span>${money(x.deposit)}</span></div>
+  <div class="row"><span>مانده</span><b${x.remaining > 0 ? ' class="due"' : ""}>${money(x.remaining)}</b></div>
+  <div class="row"><span>سود</span><span>${money((x.salePrice - x.landedCost) * x.quantity)}</span></div>
+  ${x.note ? `<p class="ladder-note">${escapeHtml(x.note)}</p>` : ""}
+  <form class="order-status" method="post" action="/orders/status">
+    <input type="hidden" name="id" value="${x.id}">
+    <select name="status" aria-label="وضعیت" onchange="this.form.submit()">${statusOptions(x.status)}</select>
+    <button type="submit">ثبت</button>
+  </form>
+  <div class="actions">
+    <form method="post" action="/orders/delete" onsubmit="return confirm('این سفارش حذف شود؟')">
+      <input type="hidden" name="id" value="${x.id}">
+      <button type="submit">حذف</button>
+    </form>
+  </div>
+</section>`;
+    })
+    .join("");
+  return `${o.notice ? `<p class="card ok">${escapeHtml(o.notice)}</p>` : ""}${o.form ? renderOrderForm(o.form, o.error) : o.error ? `<p class="card error">${escapeHtml(o.error)}</p>` : ""}
+${month}${agent}
+${cards || `<div class="card empty">${svgIcon("receipt")}<p>هنوز سفارشی ثبت نشده. در «کالاها» یا «قیمت‌گذاری»، دکمه‌ی «ثبت سفارش» را بزن.</p></div>`}`;
+}
+
+function renderOrderForm(f: OrderForm, error?: string): string {
+  const field = (name: keyof OrderForm, label: string, extra = "") =>
+    `<div><label for="o-${name}">${label}</label><input id="o-${name}" name="${name}" value="${escapeHtml(String(f[name]))}"${extra}></div>`;
+  return `<form class="card order-form" method="post" action="/orders">
+  <h2>سفارش تازه</h2>
+  ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
+  ${field("title", "کالا")}
+  <input type="hidden" name="link" value="${escapeHtml(f.link)}">
+  <input type="hidden" name="categoryId" value="${escapeHtml(f.categoryId)}">
+  <input type="hidden" name="landedCost" value="${f.landedCost}">
+  <div class="grid2">
+    ${field("customer", "اسم مشتری", " required autofocus")}
+    ${field("contact", "آیدی یا شماره")}
+    ${field("size", "سایز")}
+    ${field("color", "رنگ")}
+    ${field("quantity", "تعداد", ' inputmode="numeric"')}
+    ${field("salePrice", "قیمت فروش هر عدد (تومان)", ' inputmode="numeric" required')}
+    ${field("deposit", "پیش‌پرداخت (تومان)", ' inputmode="numeric" placeholder="۰"')}
+    ${field("note", "یادداشت")}
+  </div>
+  <p class="landed">قیمت تمام‌شده‌ی همین لحظه: ${tomanFormat.format(f.landedCost)} تومان (با سفارش ذخیره می‌شود و با عوض شدن نرخ عوض نمی‌شود).</p>
+  <button type="submit">ثبت سفارش</button>
+</form>`;
+}
+
+/** دکمه‌ی «کپی متن» پیام واسطه؛ روی گوشی (بدون https) با انتخاب متن. */
+const ordersScript = `
+(() => {
+  const box = document.getElementById("to-agent");
+  if (!box) return;
+  const text = box.querySelector("textarea");
+  const btn = box.querySelector(".copy");
+  btn.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text.value); }
+    catch { text.focus(); text.select(); document.execCommand("copy"); }
+    btn.textContent = "✓ کپی شد";
+    setTimeout(() => (btn.textContent = "کپی متن"), 2000);
+  });
+})();
+`;
 
 const backupTimeFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
   timeZone: "Asia/Tehran",

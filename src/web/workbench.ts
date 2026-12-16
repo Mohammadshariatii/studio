@@ -4,7 +4,7 @@ import { buildStory } from "../core/story.ts";
 import { UserError } from "../core/errors.ts";
 import type { createStudio } from "../core/studio.ts";
 import { draftOf, emptyDraft, liraValue, readDraft, toProductInput, type ProductDraft } from "./draft.ts";
-import type { PageState } from "./page.ts";
+import type { OrderForm, OrdersView, PageState } from "./page.ts";
 
 type Studio = ReturnType<typeof createStudio>;
 
@@ -155,7 +155,78 @@ export function createWorkbench({ studio, status, lastFind }: WorkbenchDeps) {
     }
   }
 
-  return { base, price, open, story, storyOf, save };
+  /** صفحه‌ی «سفارش‌ها»: فهرست، جمع ماه و پیام واسطه. */
+  function orders(extra: Pick<OrdersView, "form" | "error" | "notice"> = {}): PageState {
+    return {
+      ...base(),
+      page: "orders",
+      orders: { list: studio.listOrders(), month: studio.monthSummary(), message: studio.intermediaryMessage(), ...extra },
+    };
+  }
+
+  /**
+   * فرم سفارش تازه با قیمت فروش و تمام‌شده‌ی همین لحظه. کالای ذخیره‌شده‌ای که نیست: undefined.
+   * بدون قیمت فروش (کرایه‌ی استعلامی یا ورودی اشتباه)، به قیمت‌گذاری با پیام برمی‌گردد.
+   */
+  function orderForm(from: { kind: "product"; productId: number } | { kind: "draft"; draft: ProductDraft }): PageState | undefined {
+    let draft: ProductDraft;
+    if (from.kind === "product") {
+      const product = studio.getProduct(from.productId);
+      if (!product) return undefined;
+      draft = draftOf(product);
+    } else draft = from.draft;
+    let priced: { salePrice: number; landedCost: number };
+    try {
+      priced = studio.orderDraft(toProductInput(draft).input);
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      return { ...open({ kind: "form", draft })!, error: e.message };
+    }
+    return orders({
+      form: {
+        title: draft.title,
+        link: draft.link,
+        categoryId: draft.categoryId,
+        customer: "",
+        contact: "",
+        size: "",
+        color: "",
+        quantity: "1",
+        salePrice: String(priced.salePrice),
+        landedCost: priced.landedCost,
+        deposit: "",
+        note: draft.note,
+      },
+    });
+  }
+
+  /** ثبت سفارش از فرم؛ با خطای کاربر، همان فرم با پیام. */
+  function placeOrder(params: URLSearchParams): { saved: true } | { saved: false; page: PageState } {
+    const get = (k: string) => params.get(k) ?? "";
+    const form: OrderForm = {
+      title: get("title"),
+      link: get("link"),
+      categoryId: get("categoryId"),
+      customer: get("customer"),
+      contact: get("contact"),
+      size: get("size"),
+      color: get("color"),
+      quantity: get("quantity"),
+      salePrice: get("salePrice"),
+      landedCost: Math.max(0, Number(get("landedCost")) || 0),
+      deposit: get("deposit"),
+      note: get("note"),
+    };
+    try {
+      studio.createOrder(form);
+      return { saved: true };
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      return { saved: false, page: orders({ form, error: e.message }) };
+    }
+  }
+
+  return { base, price, open, story, storyOf, save, orders, orderForm, placeOrder };
 }
 
 export type Workbench = ReturnType<typeof createWorkbench>;

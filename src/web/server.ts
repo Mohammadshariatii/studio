@@ -287,6 +287,40 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       return;
     }
 
+    if (req.method === "GET" && url.pathname === "/orders") {
+      return sendPage(res, workbench.orders(url.searchParams.get("saved") ? { notice: "✓ سفارش ثبت شد." } : {}));
+    }
+
+    // فرم سفارش تازه: از «کالاها» (?product=) یا از صفحه‌ی قیمت‌گذاری (فرم همان پیش‌نویس).
+    if (url.pathname === "/orders/new" && (req.method === "GET" || req.method === "POST")) {
+      const state =
+        req.method === "POST"
+          ? workbench.orderForm({ kind: "draft", draft: readDraft(await readBody(req)) })
+          : workbench.orderForm({ kind: "product", productId: Number(url.searchParams.get("product")) });
+      return state ? sendPage(res, state) : notFound(res);
+    }
+
+    if (req.method === "POST" && url.pathname === "/orders") {
+      const result = workbench.placeOrder(new URLSearchParams(await readBody(req)));
+      if (!result.saved) return sendPage(res, result.page);
+      res.writeHead(303, { location: "/orders?saved=1" }).end();
+      return;
+    }
+
+    if (req.method === "POST" && (url.pathname === "/orders/status" || url.pathname === "/orders/delete" || url.pathname === "/orders/sent")) {
+      const form = new URLSearchParams(await readBody(req));
+      try {
+        if (url.pathname === "/orders/status") studio.setOrderStatus(Number(form.get("id")), form.get("status") ?? "");
+        else if (url.pathname === "/orders/delete") studio.deleteOrder(Number(form.get("id")));
+        else studio.markOrdered(form.getAll("id").map(Number));
+      } catch (e) {
+        if (!(e instanceof UserError)) throw e;
+        return sendPage(res, workbench.orders({ error: e.message }));
+      }
+      res.writeHead(303, { location: "/orders" }).end();
+      return;
+    }
+
     if (req.method === "POST" && url.pathname === "/products/delete") {
       const form = new URLSearchParams(await readBody(req));
       studio.deleteProduct(Number(form.get("id")));

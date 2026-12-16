@@ -134,3 +134,53 @@ describe("میز کار", () => {
     });
   });
 });
+
+describe("سفارش‌ها", () => {
+  const orderParams = (form: Record<string, string>, more: Record<string, string> = {}) =>
+    new URLSearchParams({ ...form, customer: "سارا", contact: "۰۹۱۲", size: "41", color: "مشکی", quantity: "1", deposit: "5000000", ...more });
+
+  it("فرم سفارش از کالای ذخیره‌شده با قیمت فروش و تمام‌شده‌ی همین لحظه پر می‌شود", () => {
+    const { wb, studio } = bench();
+    wb.save(shoe());
+    const id = studio.listProducts()[0]!.id;
+    const state = wb.orderForm({ kind: "product", productId: id })!;
+    expect(state.page).toBe("orders");
+    const f = state.orders!.form!;
+    expect(f).toEqual(expect.objectContaining({ title: "کفش Belo", link: LINK, categoryId: "shoes" }));
+    expect(Number(f.salePrice)).toBeGreaterThan(13_558_000);
+    expect(f.landedCost).toBeGreaterThanOrEqual(13_558_000);
+    expect(wb.orderForm({ kind: "product", productId: 999 })).toBeUndefined();
+  });
+
+  it("فرم سفارش از صفحه‌ی قیمت‌گذاری؛ بدون قیمت فروش، همان صفحه با پیام", () => {
+    const { wb } = bench();
+    expect(wb.orderForm({ kind: "draft", draft: shoe() })!.orders!.form!.title).toBe("کفش Belo");
+    const bad = wb.orderForm({ kind: "draft", draft: shoe({ sourcePrice: "abc" }) })!;
+    expect(bad.page).toBeUndefined();
+    expect(bad.error).toBeTruthy();
+  });
+
+  it("ثبت سفارش، فهرست با مانده، پیام واسطه و جمع ماه", () => {
+    const { wb } = bench();
+    const f = wb.orderForm({ kind: "draft", draft: shoe() })!.orders!.form!;
+    const params = orderParams({ title: f.title, link: f.link, categoryId: f.categoryId, salePrice: "15000000", landedCost: String(f.landedCost) });
+    expect(wb.placeOrder(params)).toEqual({ saved: true });
+    const o = wb.orders().orders!;
+    expect(o.list).toHaveLength(1);
+    expect(o.list[0]!.remaining).toBe(10_000_000);
+    expect(o.message.text).toContain(LINK);
+    expect(o.month.profit).toBe(15_000_000 - f.landedCost);
+    expect(o.form).toBeUndefined();
+  });
+
+  it("ثبت با خطا: همان فرم با پیام، بدون گم شدن نوشته‌ها", () => {
+    const { wb } = bench();
+    const r = wb.placeOrder(orderParams({ title: "کفش", salePrice: "15000000", landedCost: "13000000" }, { customer: "" }));
+    expect(r.saved).toBe(false);
+    if (!r.saved) {
+      expect(r.page.orders!.error).toBeTruthy();
+      expect(r.page.orders!.form).toEqual(expect.objectContaining({ title: "کفش", size: "41", landedCost: 13_000_000 }));
+    }
+    expect(wb.orders().orders!.list).toHaveLength(0);
+  });
+});
