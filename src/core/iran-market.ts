@@ -27,6 +27,7 @@ function modelWords(text: string, brand: string): string[] {
  */
 const BRAND_ALIASES: Record<string, string[]> = {
   USPOLO: ["یو اس پولو", "یواس پولو"],
+  STRADIVARIUS: ["استرادیواریوس", "استرادیوریوس"],
   PIERRECARDIN: ["پیر کاردین"],
   TOMMYHILFIGER: ["تامی هیلفیگر"],
   LACOSTE: ["لاکوست", "لاگوست", "لاکست"],
@@ -49,7 +50,6 @@ const BRAND_ALIASES: Record<string, string[]> = {
   ZARA: ["زارا"],
   BERSHKA: ["برشکا"],
   PULLBEAR: ["پول اند بر"],
-  STRADIVARIUS: ["استرادیواریوس"],
   NAUTICA: ["ناتیکا"],
   GUESS: ["گس"],
   MICHAELKORS: ["مایکل کورس"],
@@ -162,17 +162,68 @@ export function iranQuery(p: { brand: string; title: string; categoryName: strin
 
 export interface IranOffer {
   name: string;
+  /** فروشگاه یا سایت، مثل «ایران تامی» یا «شیک‌پوش». */
   shop: string;
+  /** سایتی که جست‌وجو در آن انجام شد. */
+  source: string;
   price: number;
   link: string;
   image: string;
-  /** همه‌ی کلمه‌های مدلِ جست‌وجو در اسمش هست. */
+  /** همه‌ی کلمه‌های مدلِ جست‌وجو در اسمش هست (یا خودِ همین کالاست). */
   sameModel: boolean;
   /** اسم برند (لاتین یا فارسی) در اسمش هست. */
   sameBrand: boolean;
   /** کلمه‌های فارسی جست‌وجو (نوع کالا، مثل «سویشرت») در اسمش هست؛ اگر جست‌وجو کلمه‌ی فارسی ندارد، true. */
   sameKind: boolean;
+  /** خودِ همین کالای Trendyol است (ترکیه‌کالا شماره‌ی کالای Trendyol را نگه می‌دارد). */
+  exact: boolean;
 }
+
+/** یک کالا همان‌طور که از سایت خوانده شد، پیش از سنجیدن با جست‌وجو. */
+interface RawOffer {
+  name: string;
+  /** متن دیگری که برند یا مدل ممکن است در آن باشد (مثل اسم لاتین). */
+  extra?: string;
+  shop: string;
+  price: number;
+  link: string;
+  image: string;
+  exact?: boolean;
+}
+
+/** برند، مدل و نوع کالا را در هر نتیجه می‌سنجد؛ کالای بی‌قیمت کنار می‌رود. */
+function judge(raw: RawOffer[], source: string, query: string, brand: string): IranOffer[] {
+  // برندی که از متن جست‌وجو پیدا شده کلید فشرده است (USPOLO)؛ پس بی‌شرط کلمه‌ی کامل.
+  const isBrand = brand ? brandMatcher(brand) : brandMatcher(brandInQuery(query) ?? "", true);
+  const brandWords = new Set((brand ? brand.split(/\s+/) : []).map(upper));
+  const model = modelWords(query, "").map(upper).filter((w) => !brandWords.has(w));
+  const aliasWords = new Set(Object.values(BRAND_ALIASES).flat().flatMap((a) => a.split(" ")).map(compact));
+  const kind = query
+    .split(/\s+/)
+    .filter((w) => /[؀-ۿ]/.test(w) && !aliasWords.has(compact(w)))
+    .map(compact);
+  return raw
+    .filter((r) => r.name && Number.isFinite(r.price) && r.price > 0)
+    .map((r) => {
+      const text = `${r.name} ${r.extra ?? ""}`;
+      const exact = r.exact === true;
+      return {
+        name: r.name,
+        shop: r.shop,
+        source,
+        price: Math.round(r.price),
+        link: r.link,
+        image: r.image.startsWith("https://") ? r.image : "",
+        sameModel: exact || (model.length > 0 && model.every((w) => upper(text).includes(w))),
+        sameBrand: exact || isBrand(text),
+        sameKind: exact || kind.every((w) => compact(r.name).includes(w)),
+        exact,
+      };
+    });
+}
+
+type Rec = Record<string, unknown>;
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /**
  * نتیجه‌ی جست‌وجوی ترب؛ تبلیغ و کالای بی‌قیمت کنار می‌روند.
@@ -181,34 +232,93 @@ export interface IranOffer {
 export function parseTorob(json: unknown, query: string, brand = ""): IranOffer[] {
   const results = (json as { results?: unknown })?.results;
   if (!Array.isArray(results)) return [];
-  // برندی که از متن جست‌وجو پیدا شده کلید فشرده است (USPOLO)؛ پس بی‌شرط کلمه‌ی کامل.
-  const isBrand = brand ? brandMatcher(brand) : brandMatcher(brandInQuery(query) ?? "", true);
-  const brandWords = new Set((brand ? brand.split(/\s+/) : []).map(upper));
-  const model = modelWords(query, "").map(upper).filter((w) => !brandWords.has(w));
-  const aliasWords = new Set(Object.values(BRAND_ALIASES).flat().flatMap((a) => a.split(" ")).map(compact));
-  const kind = query
-    .split(/\s+/)
-    .filter((w) => /[\u0600-\u06FF]/.test(w) && !aliasWords.has(compact(w)))
-    .map(compact);
-  const offers: IranOffer[] = [];
-  for (const r of results as Record<string, unknown>[]) {
-    const price = Number(r.price);
-    if (r.is_adv === true || !Number.isFinite(price) || price <= 0) continue;
-    const name = String(r.name1 ?? "").trim();
-    const hay = upper(`${name} ${String(r.name2 ?? "")}`);
-    const path = String(r.web_client_absolute_url ?? "");
-    offers.push({
-      name,
-      shop: String(r.shop_text ?? "").replace(/^در\s+/, "").trim(),
-      price,
-      link: path.startsWith("/") ? `https://torob.com${path}` : "https://torob.com/",
-      image: typeof r.image_url === "string" && r.image_url.startsWith("https://") ? r.image_url : "",
-      sameModel: model.length > 0 && model.every((w) => hay.includes(w)),
-      sameBrand: isBrand(`${name} ${String(r.name2 ?? "")}`),
-      sameKind: kind.every((w) => compact(name).includes(w)),
+  const raw = (results as Rec[])
+    .filter((r) => r.is_adv !== true)
+    .map((r) => {
+      const path = str(r.web_client_absolute_url);
+      return {
+        name: str(r.name1).trim(),
+        extra: str(r.name2),
+        shop: str(r.shop_text).replace(/^در\s+/, "").trim(),
+        price: Number(r.price),
+        link: path.startsWith("/") ? `https://torob.com${path}` : "https://torob.com/",
+        image: str(r.image_url),
+      };
     });
-  }
-  return offers;
+  return judge(raw, "ترب", query, brand);
+}
+
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+function unescapeHtml(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
+    e[0] === "#"
+      ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1)))
+      : (ENTITY[e.toLowerCase()] ?? m),
+  );
+}
+
+/** «۱,۵۸۰,۰۰۰» → 1580000؛ اگر عدد نیست، NaN. */
+function faNumber(s: string): number {
+  const d = s.replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[,٬\s]/g, "");
+  return /^\d+$/.test(d) ? Number(d) : NaN;
+}
+
+/** صفحه‌ی جست‌وجوی ایمالز (قیمت تومان). */
+export function parseEmalls(html: string, query: string, brand = ""): IranOffer[] {
+  const raw = html
+    .split('class="product-block-parent')
+    .slice(1)
+    .map((block) => {
+      const a = /class="prd-name"\s+href="([^"]*)"[^>]*>([^<]*)</.exec(block);
+      const price = /class="prd-price"><span>([^<]*)</.exec(block);
+      const img = /<img[^>]+src="([^"]+)"/.exec(block);
+      const href = unescapeHtml(a?.[1] ?? "");
+      return {
+        name: unescapeHtml(a?.[2] ?? "").trim(),
+        shop: "ایمالز",
+        price: faNumber(unescapeHtml(price?.[1] ?? "")),
+        link: href.startsWith("/") ? `https://emalls.ir${href}` : "https://emalls.ir/",
+        image: unescapeHtml(img?.[1] ?? ""),
+      };
+    });
+  return judge(raw, "ایمالز", query, brand);
+}
+
+/** جواب JSON جست‌وجوی شیک‌پوش (قیمت تومان). */
+export function parseShikpoush(json: unknown, query: string, brand = ""): IranOffer[] {
+  const products = (json as { products?: unknown })?.products;
+  if (!Array.isArray(products)) return [];
+  const raw = (products as Rec[]).map((p) => {
+    const url = str(p.url);
+    return {
+      name: str(p.name).trim(),
+      shop: "شیک‌پوش",
+      price: Number(p.price_amount),
+      link: url.startsWith("https://shikpoush.com/") ? url : "https://shikpoush.com/",
+      image: str(((p.cover as Rec | undefined)?.small as Rec | undefined)?.url),
+    };
+  });
+  return judge(raw, "شیک‌پوش", query, brand);
+}
+
+/** جواب JSON جست‌وجوی ترکیه‌کالا (قیمت تومان، تا تحویل در ایران). */
+export function parseTurkeykala(json: unknown, query: string, brand = "", trendyolId = ""): IranOffer[] {
+  const list = ((json as { data?: { data?: unknown } })?.data)?.data;
+  if (!Array.isArray(list)) return [];
+  const raw = (list as Rec[]).map((p) => {
+    const name = p.name as Rec | undefined;
+    const images = Array.isArray(p.images) ? (p.images as Rec[]) : [];
+    return {
+      name: str(name?.fa).trim(),
+      extra: `${str(name?.en)} ${str(name?.tr)}`,
+      shop: "ترکیه‌کالا",
+      price: Number(p.price),
+      link: `https://turkeykala.com/products/${str(p.slug)}`,
+      image: str(images[0]?.url),
+      exact: trendyolId !== "" && str(p.sku) === `SCR-1-${trendyolId}`,
+    };
+  });
+  return judge(raw, "ترکیه‌کالا", query, brand);
 }
 
 /** ارزان‌ترین، قیمت وسط و سود تو اگر به قیمت ارزان‌ترین بفروشی (تومان). */
@@ -220,22 +330,103 @@ export function summarize(prices: number[], landedCost: number) {
   return { count: sorted.length, lowest: sorted[0]!, median, profitAtLowest: sorted[0]! - landedCost };
 }
 
-/** جست‌وجو در ترب؛ اگر نشد، خطا با پیام فارسی. */
-/** ترب کالاهای برند را کم در صفحه‌ی اول می‌آورد؛ سه صفحه (۷۲ نتیجه) گرفته و یکی می‌شود. */
-const PAGES = 3;
+/** همان جست‌وجو با اسم فارسی برند (اگر برند را می‌شناسیم)؛ بعضی سایت‌ها فقط فارسی پیدا می‌کنند. */
+function persianVariant(query: string, brand: string): string | undefined {
+  const key = brand ? latinKey(brand) : brandInQuery(query);
+  const fa = key ? BRAND_ALIASES[key]?.[0] : undefined;
+  if (!fa || !brand) return undefined;
+  const i = upper(query).indexOf(upper(brand));
+  return i < 0 ? undefined : `${query.slice(0, i)}${fa}${query.slice(i + brand.length)}`.trim();
+}
 
-export async function searchTorob(query: string, brand = "", fetchFn: typeof fetch = fetch): Promise<IranOffer[]> {
-  const page = async (n: number) => {
-    const url = `${TOROB_SEARCH}?${new URLSearchParams({ q: query, page: String(n), size: "24" })}`;
-    const res = await fetchFn(url, {
-      headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", accept: "application/json" },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`ترب جواب نداد (${res.status})`);
-    return parseTorob(await res.json(), query, brand);
-  };
-  const first = await page(0);
-  const more = await Promise.all(Array.from({ length: PAGES - 1 }, (_, i) => page(i + 1).catch(() => [])));
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36";
+
+async function getText(fetchFn: typeof fetch, url: string, headers: Record<string, string> = {}): Promise<string> {
+  const res = await fetchFn(url, { headers: { "user-agent": UA, ...headers }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.text();
+}
+const getJson = async (fetchFn: typeof fetch, url: string, headers: Record<string, string> = {}) =>
+  JSON.parse(await getText(fetchFn, url, { accept: "application/json", ...headers })) as unknown;
+
+export interface IranSearch {
+  query: string;
+  brand?: string;
+  /** شماره‌ی کالای Trendyol (از «-p-123» در لینک)؛ برای پیدا کردن خودِ همین کالا. */
+  trendyolId?: string;
+}
+
+/**
+ * ترب در برابر درخواست زیاد صفحه‌ی «آیا ربات هستید؟» می‌دهد (کد ۴۹۰)؛ پس فقط یک صفحه گرفته می‌شود،
+ * و اگر سایتی جلوی جست‌وجو را گرفت، تا نیم ساعت سراغش نمی‌رویم (دور زدن نمی‌کنیم).
+ */
+const BLOCK_STATUSES = new Set(["403", "429", "490"]);
+const BLOCK_MS = 30 * 60 * 1000;
+const blockedUntil = new Map<string, number>();
+
+/** هر سایت: اسم، و جست‌وجوی یک متن. */
+const SOURCES: { name: string; search: (q: string, s: IranSearch, f: typeof fetch) => Promise<IranOffer[]> }[] = [
+  {
+    name: "ترب",
+    search: async (q, s, f) =>
+      parseTorob(await getJson(f, `${TOROB_SEARCH}?${new URLSearchParams({ q, page: "0", size: "24" })}`), s.query, s.brand),
+  },
+  {
+    name: "ایمالز",
+    search: async (q, s, f) =>
+      parseEmalls(await getText(f, `https://emalls.ir/${encodeURIComponent("لیست-قیمت")}~skey~${encodeURIComponent(q)}`), s.query, s.brand),
+  },
+  {
+    name: "شیک‌پوش",
+    search: async (q, s, f) =>
+      parseShikpoush(
+        await getJson(f, `https://shikpoush.com/search?${new URLSearchParams({ controller: "search", ajax: "1", resultsPerPage: "24", s: q })}`, {
+          "x-requested-with": "XMLHttpRequest",
+        }),
+        s.query,
+        s.brand,
+      ),
+  },
+  {
+    name: "ترکیه‌کالا",
+    search: async (q, s, f) =>
+      parseTurkeykala(await getJson(f, `https://api.turkeykala.com/api/products?${new URLSearchParams({ search: q })}`), s.query, s.brand, s.trendyolId),
+  },
+];
+
+/**
+ * جست‌وجوی همین کالا در همه‌ی سایت‌ها، هم‌زمان؛ هر سایت با متن اصلی و (اگر هست) اسم فارسی برند.
+ * ترکیه‌کالا با شماره‌ی کالای Trendyol هم جست‌وجو می‌شود تا خودِ همین کالا پیدا شود.
+ * خطای یک سایت بقیه را خراب نمی‌کند؛ اسم سایت‌هایی که جواب ندادند در failed می‌آید.
+ */
+export async function searchIran(
+  s: IranSearch,
+  fetchFn: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<{ offers: IranOffer[]; failed: string[]; blocked: string[] }> {
+  const queries = [s.query, persianVariant(s.query, s.brand ?? "")].filter((q, i, all): q is string => !!q && all.indexOf(q) === i);
+  const blocked = SOURCES.filter((src) => (blockedUntil.get(src.name) ?? 0) > now).map((src) => src.name);
+  const runs = SOURCES.map(async (src) => {
+    if (blocked.includes(src.name)) return [];
+    const qs = src.name === "ترکیه‌کالا" && s.trendyolId ? [s.trendyolId, ...queries] : queries;
+    const results = await Promise.allSettled(qs.map((q) => src.search(q, s, fetchFn)));
+    const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    if (!ok.length) {
+      const reasons = results.map((r) => (r.status === "rejected" ? String((r.reason as Error)?.message) : ""));
+      if (reasons.some((m) => BLOCK_STATUSES.has(m))) {
+        blockedUntil.set(src.name, now + BLOCK_MS);
+        blocked.push(src.name);
+        return [];
+      }
+      throw new Error(src.name);
+    }
+    return ok.flat();
+  });
+  const settled = await Promise.allSettled(runs);
+  const failed = SOURCES.filter((_, i) => settled[i]!.status === "rejected").map((src) => src.name);
   const seen = new Set<string>();
-  return [first, ...more].flat().filter((o) => !seen.has(o.link) && seen.add(o.link));
+  const offers = settled
+    .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+    .filter((o) => !seen.has(o.link) && seen.add(o.link));
+  return { offers, failed, blocked };
 }

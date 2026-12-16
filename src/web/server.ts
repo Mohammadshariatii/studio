@@ -9,7 +9,7 @@ import { bestSizes, parseProductFacts, productInsights } from "../core/insights.
 import { buildStory } from "../core/story.ts";
 import { createImageStore } from "../core/images.ts";
 import { fetchMarketRate } from "../core/market-rate.ts";
-import { brandMatcher, searchTorob, type IranOffer } from "../core/iran-market.ts";
+import { brandMatcher, searchIran, type IranOffer } from "../core/iran-market.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
@@ -59,16 +59,18 @@ const studio = createStudio({
 
 const auth = createAuth(dbPath);
 
-// جست‌وجوهای ترب تا نیم ساعت نگه داشته می‌شوند تا هر بار باز کردن زبانه درخواست تازه نفرستد.
-const iranCache = new Map<string, { at: number; offers: IranOffer[] }>();
-async function iranOffers(q: string, brand: string): Promise<IranOffer[]> {
-  const key = `${q}\n${brand}`;
+// جست‌وجوهای فروشگاه‌های ایران تا نیم ساعت نگه داشته می‌شوند تا هر بار باز کردن زبانه درخواست تازه نفرستد.
+type IranResult = { offers: IranOffer[]; failed: string[]; blocked: string[] };
+const iranCache = new Map<string, { at: number; result: IranResult }>();
+async function iranOffers(query: string, brand: string, trendyolId: string): Promise<IranResult> {
+  const key = `${query}\n${brand}\n${trendyolId}`;
   const hit = iranCache.get(key);
-  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.offers;
-  const offers = await searchTorob(q, brand);
-  iranCache.set(key, { at: Date.now(), offers });
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.result;
+  const result = await searchIran({ query, brand, trendyolId });
+  // اگر سایتی جواب نداد، نگه داشته نمی‌شود تا بار بعد دوباره امتحان شود.
+  if (!result.failed.length && !result.blocked.length) iranCache.set(key, { at: Date.now(), result });
   if (iranCache.size > 100) iranCache.delete(iranCache.keys().next().value!);
-  return offers;
+  return result;
 }
 
 // نرخ لیر بازار (tgju): هنگام روشن شدن و هر ساعت. سرورهای آزمایشی با STUDIO_MARKET_FETCH=off خاموشش می‌کنند.
@@ -352,13 +354,11 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       let html: string;
       if (!q) html = renderIranOffers([], "چیزی برای جست‌وجو ننوشتی.");
       else {
-        try {
-          // برند کالا فقط وقتی به کار می‌رود که هنوز در متن جست‌وجو هست (کاربر ممکن است برند دیگری نوشته باشد).
-          const b = (url.searchParams.get("brand") ?? "").trim().slice(0, 60);
-          html = renderIranOffers(await iranOffers(q, b && brandMatcher(b)(q) ? b : ""));
-        } catch (e) {
-          html = renderIranOffers([], `جست‌وجو در ترب نشد: ${e instanceof Error ? e.message : String(e)}`);
-        }
+        // برند کالا فقط وقتی به کار می‌رود که هنوز در متن جست‌وجو هست (کاربر ممکن است برند دیگری نوشته باشد).
+        const b = (url.searchParams.get("brand") ?? "").trim().slice(0, 60);
+        const id = /^https:\/\/www\.trendyol\.com\/[^?#]*-p-(\d+)/.exec(url.searchParams.get("link") ?? "")?.[1] ?? "";
+        const { offers, failed, blocked } = await iranOffers(q, b && brandMatcher(b)(q) ? b : "", id);
+        html = renderIranOffers(offers, undefined, failed, blocked);
       }
       if (url.searchParams.get("part") !== "1") {
         html = `<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>قیمت در ایران</title><body style="font-family:sans-serif;max-width:720px;margin:16px auto;padding:0 16px">${html}</body></html>`;

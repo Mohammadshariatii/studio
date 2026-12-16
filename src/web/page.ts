@@ -399,6 +399,9 @@ summary { cursor: pointer; font-weight: 600; }
 .iran-shop em { font-style: normal; color: var(--accent); font-weight: 700; }
 .iran-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .iran-rest { margin-top: 10px; }
+.iran-where { color: var(--muted); font-size: .8rem; margin: 0 0 6px; }
+.iran-where .up { color: var(--bad); }
+.iran-shop small { font-size: .75rem; }
 .iran-rest summary { cursor: pointer; color: var(--muted); font-size: .88rem; padding: 6px 0; }
 .iran-pick input { width: 18px; height: 18px; }
 .similar-market { color: var(--muted); font-size: .8rem; }
@@ -696,11 +699,12 @@ function renderIranSearch(state: PageState): string {
   const q = v.title || v.brand ? iranQuery({ brand: v.brand, title: v.title, categoryName }) : "";
   return `<section class="card iran" aria-labelledby="iran-h">
 <h2 id="iran-h">همین کالا در فروشگاه‌های ایران</h2>
-<p class="muted">از ترب (صدها فروشگاه، با دیجی‌کالا). فقط کالاهای همین برند حساب می‌شوند؛ کالای ایرانی و بی‌برند جدا و بی‌تیک است. تیک هر کدام را خودت می‌توانی عوض کنی.</p>
+<p class="muted">از ترب و ایمالز (صدها فروشگاه، با دیجی‌کالا)، شیک‌پوش و ترکیه‌کالا. فقط کالاهای همین برند حساب می‌شوند؛ کالای ایرانی و بی‌برند جدا و بی‌تیک است. تیک هر کدام را خودت می‌توانی عوض کنی.</p>
 <form class="iran-form" method="get" action="/iran" target="_blank">
   <input type="hidden" name="brand" value="${escapeHtml(v.brand)}">
+  <input type="hidden" name="link" value="${escapeHtml(v.link)}">
   <input name="q" required maxlength="120" value="${escapeHtml(q)}" placeholder="برند و مدل، مثلاً U.S. Polo Assn. BELO 5PR" aria-label="چه چیزی جست‌وجو شود">
-  <button type="submit">جست‌وجو در ترب</button>
+  <button type="submit">جست‌وجو</button>
 </form>
 <div id="iran-summary" aria-live="polite"></div>
 <div id="iran-results"></div>
@@ -712,22 +716,34 @@ function renderIranSearch(state: PageState): string {
  * کالاهای همین برند بالا؛ بقیه (برند دیگر یا ایرانی بی‌برند) در جعبه‌ی بسته، بی‌تیک.
  * تیک پیش‌فرض: همین مدل؛ اگر همین مدل نیست، کالاهای همین برند و همین نوع (مثلاً سویشرت).
  */
-export function renderIranOffers(offers: IranOffer[], error?: string): string {
+export function renderIranOffers(offers: IranOffer[], error?: string, failed: string[] = [], blocked: string[] = []): string {
   if (error) return `<p class="error" role="alert">${escapeHtml(error)}</p>`;
-  if (!offers.length) return `<p class="muted">چیزی پیدا نشد. کلمه‌ها را کم‌تر یا ساده‌تر کن، مثلاً فقط برند و کد مدل.</p>`;
+  const done = IRAN_SOURCES.filter((x) => !failed.includes(x) && !blocked.includes(x));
+  const where = `<p class="iran-where">جست‌وجو در ${done.join("، ") || "هیچ سایتی"}${
+    failed.length ? `<span class="up">؛ ${escapeHtml(failed.join("، "))} جواب نداد</span>` : ""
+  }${
+    blocked.length ? `<span class="up">؛ ${escapeHtml(blocked.join("، "))} جلوی جست‌وجوی پشت‌سرهم را گرفته، نیم ساعت دیگر دوباره امتحان می‌شود</span>` : ""
+  }.</p>`;
+  if (!offers.length) return `${where}<p class="muted">چیزی پیدا نشد. کلمه‌ها را کم‌تر یا ساده‌تر کن، مثلاً فقط برند و کد مدل.</p>`;
   const anyModel = offers.some((o) => o.sameModel);
   const item = (o: IranOffer, checked: boolean) => `<li>
   <label class="iran-pick"><input type="checkbox" data-price="${o.price}"${checked ? " checked" : ""}> <span class="sr-only">همین کالاست</span></label>
   ${o.image ? `<img src="${escapeHtml(o.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="iran-noimg"></span>`}
   <div class="iran-main">
     <a href="${escapeHtml(o.link)}" target="_blank" rel="noopener noreferrer" dir="auto">${escapeHtml(o.name)}</a>
-    <span class="iran-shop">${escapeHtml(o.shop)}${o.sameModel ? ` <em>همین مدل</em>` : ""}</span>
+    <span class="iran-shop">${escapeHtml(o.shop)}${o.shop !== o.source ? ` <small>(از ${escapeHtml(o.source)})</small>` : ""}${o.exact ? ` <em>همین کالا</em>` : o.sameModel ? ` <em>همین مدل</em>` : ""}</span>
   </div>
   <b class="iran-price">${tomanFormat.format(o.price)}</b>
 </li>`;
   const mine = offers
     .filter((o) => o.sameBrand || o.sameModel)
-    .sort((a, b) => Number(b.sameModel) - Number(a.sameModel) || Number(b.sameKind) - Number(a.sameKind));
+    .sort(
+      (a, b) =>
+        Number(b.exact) - Number(a.exact) ||
+        Number(b.sameModel) - Number(a.sameModel) ||
+        Number(b.sameKind) - Number(a.sameKind) ||
+        a.price - b.price,
+    );
   const rest = offers.filter((o) => !o.sameBrand && !o.sameModel);
   const top = mine.length
     ? `<ul class="iran-list">${mine.map((o) => item(o, anyModel ? o.sameModel : o.sameKind)).join("")}</ul>`
@@ -735,8 +751,10 @@ export function renderIranOffers(offers: IranOffer[], error?: string): string {
   const others = rest.length
     ? `<details class="iran-rest"><summary>${tomanFormat.format(rest.length)} کالای دیگر (برند دیگر یا بی‌برند)</summary><ul class="iran-list">${rest.map((o) => item(o, false)).join("")}</ul></details>`
     : "";
-  return top + others;
+  return where + top + others;
 }
+
+const IRAN_SOURCES = ["ترب", "ایمالز", "شیک‌پوش", "ترکیه‌کالا"];
 
 const iranScript = `
 (() => {
@@ -776,7 +794,7 @@ const iranScript = `
     list.innerHTML = "";
     let html;
     try {
-      const res = await fetch("/iran?part=1&q=" + encodeURIComponent(q) + "&brand=" + encodeURIComponent(form.brand ? form.brand.value : ""));
+      const res = await fetch("/iran?part=1&q=" + encodeURIComponent(q) + "&brand=" + encodeURIComponent(form.brand ? form.brand.value : "") + "&link=" + encodeURIComponent(form.link ? form.link.value : ""));
       html = await res.text();
     } catch { html = '<p class="error">به استودیو وصل نشد.</p>'; }
     if (n !== seq) return;

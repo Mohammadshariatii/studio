@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandMatcher, iranQuery, parseTorob, summarize } from "../src/core/iran-market.ts";
+import { brandMatcher, iranQuery, parseEmalls, parseShikpoush, parseTorob, parseTurkeykala, searchIran, summarize } from "../src/core/iran-market.ts";
 
 describe("جست‌وجوی همین کالا در ترب", () => {
   it("برند و کد مدل (کلمه‌ی حروف بزرگ یا عدددار) از اسم Trendyol", () => {
@@ -122,5 +122,86 @@ describe("خلاصه‌ی قیمت‌های ایران", () => {
 
   it("بدون قیمت: چیزی نیست", () => {
     expect(summarize([], 1)).toBeUndefined();
+  });
+});
+
+describe("فروشگاه‌های دیگر", () => {
+  it("ایمالز: اسم، قیمت تومان با رقم فارسی، پیوند و عکس از صفحه‌ی جست‌وجو", () => {
+    const html = `<div class="product-block-parent in" id="prd-in-i1"><div class="item product-block"><div class="prd-ax">
+<img src="https://files.emalls.ir/a_thumb3.jpg" alt="x"></div><div class="prd-info"><div class="item-title"><h2>
+<a class="prd-name" href="/&#x645;&#x634;&#x62E;&#x635;&#x627;&#x62A;_x~id~1" target="_blank">&#x6A9;&#x6CC;&#x641; &#x627;&#x633;&#x62A;&#x631;&#x627;&#x62F;&#x6CC;&#x648;&#x627;&#x631;&#x6CC;&#x648;&#x633; Stradivarius</a>
+</h2></div><div class="price-box"><div class="prd-price"><span>&#x6F1;,&#x6F5;&#x6F8;&#x6F0;,&#x6F0;&#x6F0;&#x6F0;</span></div></div></div></div></div>
+<div class="product-block-parent in" id="prd-in-i2"><div class="prd-info"><a class="prd-name" href="/y~id~2">ناموجود</a><div class="prd-price"><span>ناموجود</span></div></div></div>`;
+    const [o, ...rest] = parseEmalls(html, "Stradivarius کیف", "Stradivarius");
+    expect(rest).toEqual([]);
+    expect(o).toMatchObject({
+      name: "کیف استرادیواریوس Stradivarius",
+      price: 1_580_000,
+      link: "https://emalls.ir/مشخصات_x~id~1",
+      image: "https://files.emalls.ir/a_thumb3.jpg",
+      source: "ایمالز",
+      sameBrand: true,
+      sameKind: true,
+    });
+  });
+
+  it("شیک‌پوش: جواب JSON جست‌وجو", () => {
+    const json = { products: [
+      { name: "کیف دوشی زنانه مشکی استرادیوریوس", price_amount: 12_719_000, url: "https://shikpoush.com/3673-212-400", cover: { small: { url: "https://cdn.shikpoush.com/s.jpg" } } },
+      { name: "بی‌قیمت", price_amount: 0, url: "https://shikpoush.com/x" },
+    ] };
+    expect(parseShikpoush(json, "Stradivarius کیف", "Stradivarius")).toEqual([
+      expect.objectContaining({ price: 12_719_000, shop: "شیک‌پوش", source: "شیک‌پوش", image: "https://cdn.shikpoush.com/s.jpg", sameBrand: true }),
+    ]);
+  });
+
+  it("ترکیه‌کالا: همان کالای Trendyol از روی شماره‌ی کالا «همین کالا» است", () => {
+    const json = { data: { data: [
+      { name: { fa: "کیف شاپر Stradivarius" }, price: 9_961_821, slug: "کیف-شاپر", sku: "SCR-1-1168376662", images: [{ url: "https://cdn.turkeykala.com/a.jpeg" }] },
+      { name: { fa: "کیف دستی Stradivarius" }, price: 9_881_821, slug: "کیف-دستی", sku: "SCR-1-1172001138", images: [] },
+    ] } };
+    const offers = parseTurkeykala(json, "Stradivarius کیف", "Stradivarius", "1168376662");
+    expect(offers[0]).toMatchObject({ link: "https://turkeykala.com/products/کیف-شاپر", price: 9_961_821, exact: true, sameModel: true, source: "ترکیه‌کالا" });
+    expect(offers[1]).toMatchObject({ exact: false, image: "" });
+  });
+});
+
+describe("جست‌وجو در همه‌ی فروشگاه‌ها", () => {
+  it("متن جست‌وجو با برند فارسی هم فرستاده می‌شود؛ خطای یک سایت بقیه را خراب نمی‌کند", async () => {
+    const asked: string[] = [];
+    const fake = (async (url: string) => {
+      asked.push(decodeURIComponent(String(url)));
+      if (String(url).includes("emalls")) return new Response("", { status: 503 });
+      if (String(url).includes("torob")) return Response.json({ results: [] });
+      if (String(url).includes("shikpoush")) return Response.json({ products: [] });
+      return Response.json({ data: { data: [] } });
+    }) as typeof fetch;
+    const r = await searchIran({ query: "Pierre Cardin سویشرت", brand: "Pierre Cardin", trendyolId: "123" }, fake);
+    expect(r.failed).toEqual(["ایمالز"]);
+    expect(asked.some((u) => u.includes("پیر کاردین سویشرت"))).toBe(true);
+    expect(asked.some((u) => u.includes("turkeykala") && u.includes("search=123"))).toBe(true);
+  });
+
+  it("سایتی که «ربات هستی؟» داد تا نیم ساعت پرسیده نمی‌شود", async () => {
+    let torobAsked = 0;
+    const fake = (async (url: string) => {
+      if (String(url).includes("torob")) {
+        torobAsked++;
+        return new Response("ربات؟", { status: 490 });
+      }
+      if (String(url).includes("shikpoush")) return Response.json({ products: [] });
+      if (String(url).includes("turkeykala")) return Response.json({ data: { data: [] } });
+      return new Response("");
+    }) as typeof fetch;
+    const t0 = 1_000_000_000_000;
+    const first = await searchIran({ query: "Xyz کیف" }, fake, t0);
+    expect(first.blocked).toEqual(["ترب"]);
+    expect(first.failed).toEqual([]);
+    const asked = torobAsked;
+    const second = await searchIran({ query: "Xyz کیف" }, fake, t0 + 10 * 60 * 1000);
+    expect(second.blocked).toEqual(["ترب"]);
+    expect(torobAsked).toBe(asked);
+    await searchIran({ query: "Xyz کیف" }, fake, t0 + 31 * 60 * 1000);
+    expect(torobAsked).toBeGreaterThan(asked);
   });
 });
