@@ -2202,6 +2202,11 @@ const storyScript = `
 
   function draw() {
     if (slide > 0) return drawPhotoSlide(extra[slide - 1].ph);
+    drawMain();
+    slideCounter(theme(), 0, extra.length + 1, layout === "overlay" || layout === "full");
+  }
+
+  function drawMain() {
     const t = theme();
     background(t);
     const bottom = S.footer.length ? H - 120 : H - 60;
@@ -2254,15 +2259,110 @@ const storyScript = `
     footer(t);
   }
 
-  // اسلاید فقط‌عکس (برای پست چنداسلایدی): همان پس‌زمینه و قاب تم، بدون متن؛ فقط اسم صفحه بالا اگر هست.
+  // رنگ زمینه‌ی خود عکس (میانگین چهار گوشه)؛ اگر مرورگر اجازه‌ی خواندن ندهد، سفید.
+  const edges = new WeakMap();
+  function edgeColor(ph) {
+    if (!ph) return "#FFFFFF";
+    if (edges.has(ph)) return edges.get(ph);
+    let c = "#FFFFFF";
+    try {
+      const k = document.createElement("canvas"); k.width = 20; k.height = 20;
+      const x = k.getContext("2d"); x.drawImage(ph.img, ph.sx, ph.sy, ph.sw, ph.sh, 0, 0, 20, 20);
+      const d = x.getImageData(0, 0, 20, 20).data;
+      let rr = 0, gg = 0, bb = 0;
+      for (const [px, py] of [[0, 0], [19, 0], [0, 19], [19, 19]]) { const i = (py * 20 + px) * 4; rr += d[i]; gg += d[i + 1]; bb += d[i + 2]; }
+      c = "rgb(" + Math.round(rr / 4) + "," + Math.round(gg / 4) + "," + Math.round(bb / 4) + ")";
+    } catch {}
+    edges.set(ph, c);
+    return c;
+  }
+
+  // شماره‌ی اسلاید («۲/۴» یا «2/4»)، گوشه‌ی بالا؛ فقط وقتی پست چنداسلایدی است.
+  function slideCounter(t, i, total, onDark) {
+    if (total < 2) return;
+    const en = t.lang === "en";
+    const label = en ? (i + 1) + " / " + total : new Intl.NumberFormat("fa-IR").format(i + 1) + " / " + new Intl.NumberFormat("fa-IR").format(total);
+    const f = en ? SANS(600, 30) : FA(700, 32);
+    const w = width(label, f) + 44;
+    const x = en ? W - 60 - w : 60, y = 52;
+    round(x, y, w, 60, 30);
+    ctx.fillStyle = onDark ? "rgba(0,0,0,.4)" : (isDark(t.bg[0]) ? "rgba(255,255,255,.12)" : "rgba(255,255,255,.75)");
+    ctx.fill();
+    text(label, x + w / 2, y + 41, f, onDark ? "#FFFFFF" : t.ink, "ltr");
+  }
+
+  // اسلاید فقط‌عکس (برای پست چنداسلایدی): پس‌زمینه‌ی گرادیانی و هاله‌ی رنگ تم، عکس در قاب کارتی با سایه
+  // و یک کادر رنگی جابه‌جا پشتش، اسم برند زیر عکس، شماره‌ی اسلاید و «ورق بزن» (جز اسلاید آخر).
   function drawPhotoSlide(ph) {
     const t = theme();
-    background(t);
-    const top = S.pageName ? 130 : 60;
-    header(t, 92);
-    const bottom = H - 60;
-    const h = Math.min(bottom - top, (W - 120) / aspectOf(ph));
-    photoCard(ph, 60, top + (bottom - top - h) / 2, W - 120, h, t);
+    const en = t.lang === "en";
+    const dark = isDark(t.bg[0]);
+    // پس‌زمینه: گرادیان مورب تم، و برای تم‌های یک‌رنگ یک سایه‌روشن ملایم.
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, t.bg[0]); g.addColorStop(1, t.bg[1]);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const shade = ctx.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, dark ? "rgba(255,255,255,.05)" : "rgba(255,255,255,0)");
+    shade.addColorStop(1, dark ? "rgba(0,0,0,.35)" : "rgba(0,0,0,.07)");
+    ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+    if (t.blobs) {
+      ctx.fillStyle = "rgba(247,203,126,.18)"; ctx.beginPath(); ctx.arc(980, 140, 240, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(238,147,172,.15)"; ctx.beginPath(); ctx.arc(90, H - 140, 280, 0, 7); ctx.fill();
+    }
+    const top = S.pageName ? 150 : 140;
+    const caption = S.brand ? 130 : 40;
+    const bottom = H - 70 - caption;
+    // هاله‌ی رنگ تأکید پشت عکس.
+    const glow = ctx.createRadialGradient(W / 2, (top + bottom) / 2, 40, W / 2, (top + bottom) / 2, W * 0.75);
+    const hex = t.accent.length === 7 ? t.accent : "#FFFFFF";
+    glow.addColorStop(0, hex + (dark ? "40" : "38")); glow.addColorStop(1, hex + "00");
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+    header(t, 100);
+
+    // قاب کارتی بلند (حداکثر ۱۰:۱۳) با حاشیه دورش؛ عکس وسط قاب، و جای خالی قاب هم‌رنگ زمینه‌ی خود عکس،
+    // تا عکس پهن (مثل کفش) هم قاب را پر نشان دهد.
+    const PAD = 22, OFF = 28;
+    const maxW = W - 2 * 80, maxH = bottom - top - OFF;
+    const iw = maxW - 2 * PAD, ih = Math.min(maxH - 2 * PAD, iw * 1.3);
+    const cw = iw + 2 * PAD, chh = ih + 2 * PAD;
+    const cx = (W - cw) / 2 - OFF / 2, cy = top + (maxH - chh) / 2;
+    const r = Math.max(t.radius, 0), ir = Math.max(r - PAD / 2, 0);
+    // کادر رنگی جابه‌جا پشت قاب.
+    ctx.save();
+    ctx.lineWidth = 6; ctx.strokeStyle = t.accent;
+    round(cx + OFF, cy + OFF, cw, chh, r); ctx.stroke();
+    ctx.restore();
+    // قاب کارتی با سایه.
+    ctx.save();
+    ctx.shadowColor = t.shadow || (dark ? "rgba(0,0,0,.55)" : "rgba(0,0,0,.18)"); ctx.shadowBlur = 50; ctx.shadowOffsetY = 18;
+    round(cx, cy, cw, chh, r); ctx.fillStyle = dark ? t.card : "#FFFFFF"; ctx.fill();
+    ctx.restore();
+    ctx.save();
+    try {
+      round(cx + PAD, cy + PAD, iw, ih, ir); ctx.clip();
+      ctx.fillStyle = edgeColor(ph); ctx.fillRect(cx + PAD, cy + PAD, iw, ih);
+      const a = aspectOf(ph);
+      const pw = Math.min(iw, ih * a), phH = pw / a;
+      paint(ph, cx + PAD + (iw - pw) / 2, cy + PAD + (ih - phH) / 2, pw, phH, t);
+    } finally { ctx.restore(); }
+    // خط نازک دور خود عکس، برای تم‌های تیره و مینیمال که قاب کم‌رنگ دارند.
+    ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = dark ? "rgba(255,255,255,.18)" : "rgba(0,0,0,.08)";
+    round(cx + PAD, cy + PAD, iw, ih, ir); ctx.stroke(); ctx.restore();
+
+    // اسم برند زیر عکس، با یک خط کوتاه رنگ تأکید.
+    if (S.brand) {
+      const y = H - 70 - caption + 70;
+      ctx.fillStyle = t.accent; ctx.fillRect(W / 2 - 40, y - (en ? 84 : 66), 80, 5);
+      if (en) text(S.brand.toUpperCase(), W / 2, y, fit(S.brand.toUpperCase(), (s) => SERIF(400, s), 56, 820, 6), t.ink, "ltr", 6);
+      else text(S.brand, W / 2, y, fit(S.brand, (s) => FA(800, s), 48, 820), t.ink, "ltr");
+    }
+    const total = extra.length + 1;
+    slideCounter(t, slide, total);
+    // «ورق بزن» روی همه جز اسلاید آخر.
+    if (slide < total - 1) {
+      const label = en ? "SWIPE  →" : "ورق بزن  ←";
+      text(label, W / 2, H - 40, en ? SANS(600, 26) : FA(600, 28), t.muted, en ? "ltr" : "rtl", en ? 4 : 0);
+    }
   }
 
   // حاشیه‌ی سفیدِ خالیِ دور عکس بریده می‌شود؛ اگر مرورگر اجازه ندهد، عکس کامل می‌ماند.
