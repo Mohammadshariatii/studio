@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { iranQuery, parseTorob, summarize } from "../src/core/iran-market.ts";
+
+describe("جست‌وجوی همین کالا در ترب", () => {
+  it("برند و کد مدل (کلمه‌ی حروف بزرگ یا عدددار) از اسم Trendyol", () => {
+    expect(iranQuery({ brand: "U.S. Polo Assn.", title: "BELO 5PR Haki Erkek Sneaker", categoryName: "کفش" })).toBe(
+      "U.S. Polo Assn. BELO 5PR",
+    );
+  });
+
+  it("اسم بی‌کد مدل: برند و اسم دسته", () => {
+    expect(iranQuery({ brand: "Pierre Cardin", title: "Siyah Slim Fit Basic Sweatshirt", categoryName: "سویشرت" })).toBe(
+      "Pierre Cardin سویشرت",
+    );
+  });
+
+  it("برند تکراری در اسم دوباره نمی‌آید", () => {
+    expect(iranQuery({ brand: "Tudors", title: "Tudors Erkek Kazak 2310", categoryName: "بافت" })).toBe("Tudors 2310");
+  });
+
+  it("بی‌برند و بی‌کد: فقط اسم", () => {
+    expect(iranQuery({ brand: "", title: "Kadın Elbise", categoryName: "لباس" })).toBe("Kadın Elbise");
+  });
+});
+
+const torob = {
+  results: [
+    { is_adv: true, price: 14_500_000, name1: "کفش زنانه EXXY 5PR", name2: "", shop_text: "در گالری", web_client_absolute_url: "/p/a/", image_url: "https://img/a.jpg" },
+    { is_adv: false, price: 23_220_000, name1: "اسنیکر مردانه KHAKI BELO 5PR U.S. Polo Assn.", name2: "", shop_text: "در ایران هفت هشت", web_client_absolute_url: "/p/b/x/", image_url: "https://img/b.jpg" },
+    { is_adv: false, price: 17_955_000, name1: "کفش یو اس پولو قهوه ای BELO 5PR اورجینال", name2: "", shop_text: "در ۳ فروشگاه", web_client_absolute_url: "/p/c/", image_url: "" },
+    { is_adv: false, price: 24_550_000, name1: "کفش یو اس پولو ELDORADO 5PR", name2: "", shop_text: "در ایران تامی", web_client_absolute_url: "/p/d/", image_url: "" },
+    { is_adv: false, price: 0, name1: "ناموجود BELO 5PR", name2: "", shop_text: "", web_client_absolute_url: "/p/e/", image_url: "" },
+  ],
+};
+
+describe("خواندن نتیجه‌ی ترب", () => {
+  const offers = parseTorob(torob, "U.S. Polo Assn. BELO 5PR");
+
+  it("تبلیغ و کالای بی‌قیمت کنار می‌روند", () => {
+    expect(offers.map((o) => o.price)).toEqual([23_220_000, 17_955_000, 24_550_000]);
+  });
+
+  it("کالایی که همه‌ی کلمه‌های مدل را دارد «همین مدل» است", () => {
+    expect(offers.map((o) => o.sameModel)).toEqual([true, true, false]);
+  });
+
+  it("پیوند کامل ترب و فروشگاه", () => {
+    expect(offers[0]).toMatchObject({ link: "https://torob.com/p/b/x/", shop: "ایران هفت هشت", image: "https://img/b.jpg" });
+  });
+
+  it("جواب خراب: فهرست خالی", () => {
+    expect(parseTorob({ nope: 1 }, "x")).toEqual([]);
+  });
+});
+
+describe("خلاصه‌ی قیمت‌های ایران", () => {
+  it("ارزان‌ترین، وسط و سود تو اگر به همان قیمت بفروشی", () => {
+    expect(summarize([17_955_000, 23_220_000, 20_000_000], 13_558_000)).toEqual({
+      count: 3,
+      lowest: 17_955_000,
+      median: 20_000_000,
+      profitAtLowest: 4_397_000,
+    });
+  });
+
+  it("تعداد زوج: میانگین دو وسطی", () => {
+    expect(summarize([10, 20, 30, 40], 5)!.median).toBe(25);
+  });
+
+  it("بدون قیمت: چیزی نیست", () => {
+    expect(summarize([], 1)).toBeUndefined();
+  });
+});

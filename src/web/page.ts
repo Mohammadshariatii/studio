@@ -1,5 +1,6 @@
 import type { ShopProfile, Story } from "../core/story.ts";
 import type { Category, PricingSettings, RouteRate } from "../core/model.ts";
+import { iranQuery, type IranOffer } from "../core/iran-market.ts";
 import type { AppliedMargin, MarketPrice, PriceInput, ProductView, RoutePricing, RouteRateStatus, SimilarOffer } from "../core/studio.ts";
 import type { SavedRoutePrice, StoredProduct } from "../core/model.ts";
 import type { Insight } from "../core/insights.ts";
@@ -159,7 +160,7 @@ ${body}
 </main>
 </div>
 ${page === "story" ? `<script>${storyScript}</script>` : ""}
-${page === "main" ? `<script>${quickModeScript}</script><script>${similarFilterScript}</script><script>${sideTabsScript}</script>` : ""}
+${page === "main" ? `<script>${quickModeScript}</script><script>${similarFilterScript}</script><script>${sideTabsScript}</script><script>${iranScript}</script>` : ""}
 </body>
 </html>`;
 }
@@ -382,6 +383,22 @@ summary { cursor: pointer; font-weight: 600; }
 .verdict li { margin: 2px 0; }
 .similar { margin-top: 20px; }
 .market-line { color: var(--muted); font-size: .85rem; }
+.iran-form { display: flex; gap: 8px; padding: 0; border: 0; margin: 8px 0; background: none; }
+.iran-form input { flex: 1; min-width: 0; }
+.iran-form button { width: auto; margin: 0; padding: 10px 14px; white-space: nowrap; }
+.iran-sum { padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); margin: 6px 0 10px; }
+.iran-sum p { margin: 3px 0; }
+.iran-sum .up { color: var(--bad); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.iran-list { list-style: none; margin: 0; padding: 0; }
+.iran-list li { display: grid; grid-template-columns: auto 48px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.iran-list img, .iran-noimg { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; background: var(--canvas); display: block; }
+.iran-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.iran-main a { color: var(--text); font-size: .88rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.iran-shop { color: var(--muted); font-size: .8rem; }
+.iran-shop em { font-style: normal; color: var(--accent); font-weight: 700; }
+.iran-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iran-pick input { width: 18px; height: 18px; }
 .similar-market { color: var(--muted); font-size: .8rem; }
 .similar .muted { color: var(--muted); font-size: .9rem; }
 .similar-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
@@ -656,6 +673,7 @@ function renderSide(state: PageState): string {
   if (!state.listing && state.similar) {
     tabs.push({ id: "similar", label: `کالای مشابه${state.similar.length ? ` (${tomanFormat.format(state.similar.length)})` : ""}`, body: renderSimilar(state) });
   }
+  if (!state.listing) tabs.push({ id: "iran", label: "قیمت در ایران", body: renderIranSearch(state) });
   const sale = state.listing ? `${renderSimilar(state)}${renderFind(state)}` : renderFind(state);
   tabs.push({ id: "sale", label: `حراج${state.listing && state.similar?.length ? ` (${tomanFormat.format(state.similar.length)})` : ""}`, body: sale });
   const first = state.listing ? "sale" : tabs[0]!.id;
@@ -668,6 +686,98 @@ function renderSide(state: PageState): string {
     .join("")}</div>
 </aside>`;
 }
+
+/** زبانه‌ی «قیمت در ایران»: جست‌وجوی همین کالا در ترب. */
+function renderIranSearch(state: PageState): string {
+  const v = state.values;
+  const categoryName = state.categories.find((c) => c.id === v.categoryId)?.name ?? "";
+  const q = v.title || v.brand ? iranQuery({ brand: v.brand, title: v.title, categoryName }) : "";
+  return `<section class="card iran" aria-labelledby="iran-h">
+<h2 id="iran-h">همین کالا در فروشگاه‌های ایران</h2>
+<p class="muted">از ترب (صدها فروشگاه، با دیجی‌کالا). با برند و کد مدل بهتر پیدا می‌شود. کالاهای همین مدل تیک دارند؛ بقیه را خودت تیک بزن یا بردار.</p>
+<form class="iran-form" method="get" action="/iran" target="_blank">
+  <input name="q" required maxlength="120" value="${escapeHtml(q)}" placeholder="برند و مدل، مثلاً U.S. Polo Assn. BELO 5PR" aria-label="چه چیزی جست‌وجو شود">
+  <button type="submit">جست‌وجو در ترب</button>
+</form>
+<div id="iran-summary" aria-live="polite"></div>
+<div id="iran-results"></div>
+</section>`;
+}
+
+/** فهرست نتیجه‌های ترب (بدون JavaScript هم در برگه‌ی تازه دیده می‌شود). */
+export function renderIranOffers(offers: IranOffer[], error?: string): string {
+  if (error) return `<p class="error" role="alert">${escapeHtml(error)}</p>`;
+  if (!offers.length) return `<p class="muted">چیزی پیدا نشد. کلمه‌ها را کم‌تر یا ساده‌تر کن، مثلاً فقط برند و کد مدل.</p>`;
+  return `<ul class="iran-list">${offers
+    .map(
+      (o) => `<li>
+  <label class="iran-pick"><input type="checkbox" data-price="${o.price}"${o.sameModel ? " checked" : ""}> <span class="sr-only">همین کالاست</span></label>
+  ${o.image ? `<img src="${escapeHtml(o.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="iran-noimg"></span>`}
+  <div class="iran-main">
+    <a href="${escapeHtml(o.link)}" target="_blank" rel="noopener noreferrer" dir="auto">${escapeHtml(o.name)}</a>
+    <span class="iran-shop">${escapeHtml(o.shop)}${o.sameModel ? ` <em>همین مدل</em>` : ""}</span>
+  </div>
+  <b class="iran-price">${tomanFormat.format(o.price)}</b>
+</li>`,
+    )
+    .join("")}</ul>`;
+}
+
+const iranScript = `
+(() => {
+  const form = document.querySelector(".iran-form");
+  if (!form) return;
+  const list = document.getElementById("iran-results");
+  const summary = document.getElementById("iran-summary");
+  const fa = new Intl.NumberFormat("fa-IR");
+  const money = (n) => fa.format(n) + " تومان";
+  function mine() {
+    const r = document.querySelector("#results .route[data-landed]:not([data-landed=''])");
+    return r ? { landed: Number(r.dataset.landed), sale: Number(r.dataset.sale) } : null;
+  }
+  function update() {
+    const prices = [...list.querySelectorAll("input[data-price]:checked")].map((c) => Number(c.dataset.price)).sort((a, b) => a - b);
+    if (!list.querySelector("input[data-price]")) { summary.innerHTML = ""; return; }
+    if (!prices.length) { summary.innerHTML = '<p class="muted">همین مدل پیدا نشد؛ کالاهایی را که همین‌اند تیک بزن.</p>'; return; }
+    const low = prices[0], mid = prices.length % 2 ? prices[prices.length >> 1] : Math.round((prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2);
+    const m = mine();
+    let you = "";
+    if (m) {
+      const d = low - m.sale;
+      you = '<p>قیمت فروش تو <b>' + money(m.sale) + '</b>؛ ' + (d > 0 ? fa.format(d) + ' تومان ارزان‌تر از ارزان‌ترین.' : d < 0 ? '<b class="up">' + fa.format(-d) + ' تومان گران‌تر از ارزان‌ترین.</b>' : 'هم‌قیمت ارزان‌ترین.') + '</p>' +
+        '<p>اگر به قیمت ارزان‌ترین بفروشی، سودت <b>' + money(low - m.landed) + '</b>' + (mid !== low ? '؛ به قیمت وسط، <b>' + money(mid - m.landed) + '</b>' : '') + '.</p>';
+    } else {
+      you = '<p class="muted">اول قیمت کالا را حساب کن تا سودت با این قیمت‌ها را بگویم.</p>';
+    }
+    summary.innerHTML = '<div class="iran-sum"><p>' + fa.format(prices.length) + ' کالای تیک‌خورده: ارزان‌ترین <b>' + money(low) + '</b>' + (prices.length > 1 ? '، وسط <b>' + money(mid) + '</b>' : '') + '</p>' + you + '</div>';
+  }
+  let seq = 0;
+  async function search() {
+    const q = form.q.value.trim();
+    if (!q) return;
+    const n = ++seq;
+    summary.innerHTML = '<p class="muted">در حال جست‌وجو…</p>';
+    list.innerHTML = "";
+    let html;
+    try {
+      const res = await fetch("/iran?part=1&q=" + encodeURIComponent(q));
+      html = await res.text();
+    } catch { html = '<p class="error">به استودیو وصل نشد.</p>'; }
+    if (n !== seq) return;
+    list.innerHTML = html;
+    update();
+  }
+  form.addEventListener("submit", (e) => { e.preventDefault(); search(); });
+  list.addEventListener("change", update);
+  new MutationObserver(update).observe(document.getElementById("results"), { childList: true });
+  // بار اول که زبانه باز می‌شود، خودش جست‌وجو می‌کند.
+  const tab = document.getElementById("tab-iran");
+  let done = false;
+  const auto = () => { if (!done && form.q.value.trim()) { done = true; search(); } };
+  tab && tab.addEventListener("click", auto);
+  if (tab && tab.getAttribute("aria-selected") === "true") auto();
+})();
+`;
 
 const VERDICT_CHIP: Record<SimilarOffer["verdict"]["level"], string> = {
   good: "ارزش سفارش دارد",
@@ -1322,7 +1432,7 @@ function renderRoute(r: RoutePricing, settings: PricingSettings): string {
     <ul>${v.reasons.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
   </section>`;
   const hero = ladder + stats + marginNote + verdict;
-  return `<section class="card route">
+  return `<section class="card route" data-landed="${sale?.landedCost ?? ""}" data-sale="${sale?.salePrice ?? ""}">
   <h2>${escapeHtml(r.routeName)}</h2>
   ${r.warnings.map((w) => `<p class="warn ${w.severity}">${escapeHtml(w.message)}</p>`).join("")}
   ${hero}

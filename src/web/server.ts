@@ -9,13 +9,14 @@ import { bestSizes, parseProductFacts, productInsights } from "../core/insights.
 import { buildStory } from "../core/story.ts";
 import { createImageStore } from "../core/images.ts";
 import { fetchMarketRate } from "../core/market-rate.ts";
+import { searchTorob, type IranOffer } from "../core/iran-market.ts";
 import { createRequire } from "node:module";
 import { createStudio, type PriceInput, type SettingsInput } from "../core/studio.ts";
 import { createSqliteStore, SCHEMA_VERSION } from "../core/sqlite-store.ts";
 import { UserError } from "../core/errors.ts";
 import { networkInterfaces } from "node:os";
 import QRCode from "qrcode";
-import { renderPage, renderResults, type FormValues, type PageState, type PhoneAccessView } from "./page.ts";
+import { renderIranOffers, renderPage, renderResults, type FormValues, type PageState, type PhoneAccessView } from "./page.ts";
 import { createAuth, isAllowedRequest, isLocalNetwork, isLoopback, SESSION_COOKIE, SESSION_DAYS } from "./auth.ts";
 
 // پایگاه داده‌ی اصلی بیرون از iCloud است (همگام‌سازی فایلِ در حال نوشتن خرابش می‌کند)؛
@@ -57,6 +58,17 @@ const studio = createStudio({
 });
 
 const auth = createAuth(dbPath);
+
+// جست‌وجوهای ترب تا نیم ساعت نگه داشته می‌شوند تا هر بار باز کردن زبانه درخواست تازه نفرستد.
+const iranCache = new Map<string, { at: number; offers: IranOffer[] }>();
+async function iranOffers(q: string): Promise<IranOffer[]> {
+  const hit = iranCache.get(q);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.offers;
+  const offers = await searchTorob(q);
+  iranCache.set(q, { at: Date.now(), offers });
+  if (iranCache.size > 100) iranCache.delete(iranCache.keys().next().value!);
+  return offers;
+}
 
 // نرخ لیر بازار (tgju): هنگام روشن شدن و هر ساعت. سرورهای آزمایشی با STUDIO_MARKET_FETCH=off خاموشش می‌کنند.
 let marketError: string | undefined;
@@ -332,6 +344,24 @@ createServer({ maxHeaderSize: 256 * 1024 }, async (req, res) => {
       );
       if (url.searchParams.get("saved")) state.settingsMessage = { ok: true, text: "✓ ثبت شد." };
       return sendPage(res, state);
+    }
+
+    if (req.method === "GET" && url.pathname === "/iran") {
+      const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
+      let html: string;
+      if (!q) html = renderIranOffers([], "چیزی برای جست‌وجو ننوشتی.");
+      else {
+        try {
+          html = renderIranOffers(await iranOffers(q));
+        } catch (e) {
+          html = renderIranOffers([], `جست‌وجو در ترب نشد: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (url.searchParams.get("part") !== "1") {
+        html = `<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>قیمت در ایران</title><body style="font-family:sans-serif;max-width:720px;margin:16px auto;padding:0 16px">${html}</body></html>`;
+      }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+      return;
     }
 
     if (req.method === "GET" && url.pathname === "/find") {
